@@ -5,6 +5,7 @@
 import { fork } from 'child_process';
 import path from 'path';
 import { FlagEmbedding, EmbeddingModel } from 'fastembed';
+import { buildAugmentedEmbeddingInput } from './entity-extractor';
 
 const MAX_LENGTH = 256;
 const DEFAULT_BATCH_SIZE = 256;
@@ -54,7 +55,7 @@ function toNumberArray(vec: number[] | Float32Array): number[] {
  * Build the single string we embed. Title-only to avoid RSS/snippet noise.
  */
 export function buildEmbeddingInput(title: string, _content?: string): string {
-  return `Title: ${title}`;
+  return buildAugmentedEmbeddingInput(title);
 }
 
 /**

@@ -5,11 +5,50 @@ import { prisma } from '../../../../../packages/db/src';
 import { logger } from '../logger';
 import { cosineSimilarityTyped } from './matcher';
 import { embedArticleBatch, preloadModel } from './embeddings';
+import { hasLocationConflict, hasPeopleConflict, entityOverlapScore } from './entity-extractor';
 
-export const EDGE_WEIGHT_THRESHOLD = 0.92; // minimum (time-decayed) similarity to draw an edge
-const ARTICLE_LOOKBACK_HOURS = 24;
-const STORY_LOOKBACK_HOURS = 48;
+// ---------------------------------------------------------------------------
+// Tunable config — adjust these based on benchmark results, not guesswork
+// ---------------------------------------------------------------------------
+export const CLUSTERING_CONFIG = {
+  // Minimum final score to draw an edge between two nodes
+  EDGE_THRESHOLD: 0.88,
 
+  // Time decay constant in hours.
+  // Lower = more aggressive separation by time.
+  // 3  → articles 2h apart get 51% weight, 6h apart get 13%
+  // 36 → articles 2h apart get 95% weight, 6h apart get 85% (old behavior)
+  TIME_DECAY_HOURS: 3,
+
+  // Hard veto: if both articles have detected locations and they don't match,
+  // skip the edge entirely regardless of similarity score.
+  USE_LOCATION_VETO: true,
+
+  // Soft penalty: if both articles mention different people, multiply score by this.
+  // 1.0 = disabled, 0.7 = 30% penalty
+  PEOPLE_CONFLICT_PENALTY: 0.7,
+
+  // Bonus for shared entities (locations + people + orgs).
+  // Added to final score: finalScore += entityOverlap * this value
+  ENTITY_OVERLAP_BOOST: 0.08,
+
+  // How far back to look for unlinked articles
+  ARTICLE_LOOKBACK_HOURS: 24,
+
+  // How far back to look for anchor stories
+  STORY_LOOKBACK_HOURS: 48,
+
+  // Louvain resolution — higher = more smaller clusters, lower = fewer bigger clusters
+  // 1.0 is standard. Try 1.2 if clusters are too big, 0.8 if too fragmented.
+  LOUVAIN_RESOLUTION: 1.0,
+} as const;
+
+// Keep this export so other files that import EDGE_WEIGHT_THRESHOLD don't break
+export const EDGE_WEIGHT_THRESHOLD = CLUSTERING_CONFIG.EDGE_THRESHOLD;
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
 type NodeType = 'article' | 'story';
 
 interface ClusterNode {
@@ -17,8 +56,54 @@ interface ClusterNode {
   type: NodeType;
   dbId: string;
   title: string;
-  embedding: Float32Array; // pre-normalized, stored in DB
+  embedding: Float32Array;
   createdAt: Date;
+}
+
+// ---------------------------------------------------------------------------
+// Edge score computation
+// ---------------------------------------------------------------------------
+
+/**
+ * Compute the final edge weight between two nodes.
+ * Returns null if the edge should be vetoed entirely.
+ */
+function computeEdgeScore(
+  nodeA: ClusterNode,
+  nodeB: ClusterNode,
+): number | null {
+  // 1. Base cosine similarity
+  let score = cosineSimilarityTyped(nodeA.embedding, nodeB.embedding);
+
+  // 2. Time decay — aggressive by default
+  const hoursDiff =
+    Math.abs(nodeA.createdAt.getTime() - nodeB.createdAt.getTime()) /
+    (60 * 60 * 1000);
+  const timeWeight = Math.exp(-hoursDiff / CLUSTERING_CONFIG.TIME_DECAY_HOURS);
+  score = score * timeWeight;
+
+  // 3. Hard veto: location conflict
+  if (CLUSTERING_CONFIG.USE_LOCATION_VETO) {
+    if (hasLocationConflict(nodeA.title, nodeB.title)) {
+      return null;
+    }
+  }
+
+  // 4. Soft penalty: people conflict
+  if (hasPeopleConflict(nodeA.title, nodeB.title)) {
+    score = score * CLUSTERING_CONFIG.PEOPLE_CONFLICT_PENALTY;
+  }
+
+  // 5. Entity overlap boost
+  const overlap = entityOverlapScore(nodeA.title, nodeB.title);
+  score = score + overlap * CLUSTERING_CONFIG.ENTITY_OVERLAP_BOOST;
+
+  // 6. Threshold check
+  if (score < CLUSTERING_CONFIG.EDGE_THRESHOLD) {
+    return null;
+  }
+
+  return Math.min(1, score);
 }
 
 // ---------------------------------------------------------------------------
@@ -26,11 +111,11 @@ interface ClusterNode {
 // ---------------------------------------------------------------------------
 
 export async function runGraphClustering(): Promise<void> {
-  logger.info('Graph clustering: starting');
+  logger.info({ config: CLUSTERING_CONFIG }, 'Graph clustering: starting');
   await preloadModel();
 
-  const since24h = new Date(Date.now() - ARTICLE_LOOKBACK_HOURS * 3_600_000);
-  const since48h = new Date(Date.now() - STORY_LOOKBACK_HOURS * 3_600_000);
+  const since24h = new Date(Date.now() - CLUSTERING_CONFIG.ARTICLE_LOOKBACK_HOURS * 3_600_000);
+  const since48h = new Date(Date.now() - CLUSTERING_CONFIG.STORY_LOOKBACK_HOURS * 3_600_000);
 
   // 1. Fetch nodes ---------------------------------------------------------
 
@@ -54,19 +139,21 @@ export async function runGraphClustering(): Promise<void> {
     return;
   }
 
-  // 2. Ensure embeddings (generate + persist if missing, batch for articles) -
+  // 2. Ensure embeddings ---------------------------------------------------
 
   const nodes: ClusterNode[] = [];
   type ArticleRow = (typeof rawArticles)[number];
   type StoryRow = (typeof rawStories)[number];
+
   const articlesNeedingEmbedding = rawArticles.filter(
     (a: ArticleRow) => !a.embedding || !Array.isArray(a.embedding)
   );
   const newEmbeddingsById = new Map<string, number[]>();
+
   if (articlesNeedingEmbedding.length > 0) {
     logger.info(
       { count: articlesNeedingEmbedding.length },
-      'Batch-generating missing article embeddings (title + lede)'
+      'Batch-generating missing article embeddings'
     );
     const batchInputs = articlesNeedingEmbedding.map((a: ArticleRow) => ({
       title: a.title,
@@ -101,6 +188,7 @@ export async function runGraphClustering(): Promise<void> {
     (s: StoryRow) => !s.embedding || !Array.isArray(s.embedding)
   );
   const newStoryEmbeddingsById = new Map<string, number[]>();
+
   if (storiesNeedingEmbedding.length > 0) {
     logger.info(
       { count: storiesNeedingEmbedding.length },
@@ -135,7 +223,7 @@ export async function runGraphClustering(): Promise<void> {
     });
   }
 
-  // 3. Build undirected graph ----------------------------------------------
+  // 3. Build graph ---------------------------------------------------------
 
   const graph = new UndirectedGraph<
     { type: NodeType; dbId: string; title: string },
@@ -147,22 +235,35 @@ export async function runGraphClustering(): Promise<void> {
   }
 
   let edgeCount = 0;
+  let vetoedByLocation = 0;
+  let vetoedByThreshold = 0;
+
   for (let i = 0; i < nodes.length; i++) {
     for (let j = i + 1; j < nodes.length; j++) {
-      const score = cosineSimilarityTyped(nodes[i].embedding, nodes[j].embedding);
-      const hoursDiff =
-        Math.abs(nodes[i].createdAt.getTime() - nodes[j].createdAt.getTime()) /
-        (60 * 60 * 1000);
-      const timeWeight = Math.exp(-hoursDiff / 36);
-      const finalScore = score * timeWeight;
-      if (finalScore >= EDGE_WEIGHT_THRESHOLD) {
-        graph.addEdge(nodes[i].nodeKey, nodes[j].nodeKey, { weight: finalScore });
-        edgeCount++;
+      const finalScore = computeEdgeScore(nodes[i], nodes[j]);
+
+      if (finalScore === null) {
+        if (hasLocationConflict(nodes[i].title, nodes[j].title)) {
+          vetoedByLocation++;
+        } else {
+          vetoedByThreshold++;
+        }
+        continue;
       }
+
+      graph.addEdge(nodes[i].nodeKey, nodes[j].nodeKey, { weight: finalScore });
+      edgeCount++;
     }
   }
 
-  logger.info({ nodes: graph.order, edges: edgeCount }, 'Graph built');
+  logger.info(
+    { nodes: graph.order, edges: edgeCount, vetoedByLocation, vetoedByThreshold },
+    'Graph built'
+  );
+
+  console.log(`\n── Graph built: ${graph.order} nodes, ${edgeCount} edges ──`);
+  console.log(`   Vetoed by location conflict: ${vetoedByLocation}`);
+  console.log(`   Vetoed by threshold: ${vetoedByThreshold}`);
 
   if (edgeCount === 0) {
     logger.info('No edges above threshold; no clusters to form');
@@ -171,22 +272,22 @@ export async function runGraphClustering(): Promise<void> {
 
   // 4. Louvain community detection -----------------------------------------
 
-  const communities = louvain(graph, { getEdgeWeight: 'weight', resolution: 1.0 });
+  const communities = louvain(graph, {
+    getEdgeWeight: 'weight',
+    resolution: CLUSTERING_CONFIG.LOUVAIN_RESOLUTION,
+  });
 
-  // Group nodes by community id
   const commMap = new Map<number, ClusterNode[]>();
   for (const node of nodes) {
     const commId = communities[node.nodeKey];
-    if (commId === undefined) continue; // isolated – Louvain may omit
+    if (commId === undefined) continue;
     if (!commMap.has(commId)) commMap.set(commId, []);
     commMap.get(commId)!.push(node);
   }
 
-  // Handle nodes that Louvain didn't assign (isolated, no edges)
   const assignedKeys = new Set(Object.keys(communities));
   for (const node of nodes) {
     if (!assignedKeys.has(node.nodeKey)) {
-      // give each isolated node its own unique community id (negative to avoid conflicts)
       const isolatedId = -(nodes.indexOf(node) + 1);
       commMap.set(isolatedId, [node]);
     }
@@ -199,16 +300,16 @@ export async function runGraphClustering(): Promise<void> {
   let linked = 0;
   let created = 0;
 
-  console.log('\n── Clustering Results (articles grouped per story) ──');
+  console.log('\n── Clustering Results ──');
 
   for (const [commId, commNodes] of commMap.entries()) {
     const storyNodes = commNodes.filter((n) => n.type === 'story');
     const articleNodes = commNodes.filter((n) => n.type === 'article');
 
-    if (articleNodes.length === 0) continue; // story-only community
+    if (articleNodes.length === 0) continue;
 
     if (storyNodes.length > 0) {
-      // Scenario A: Anchor story exists – pick the newest one
+      // Scenario A: anchor story exists — pick newest
       const anchor = [...storyNodes].sort(
         (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
       )[0];
@@ -228,18 +329,18 @@ export async function runGraphClustering(): Promise<void> {
         linked++;
       }
 
-      // Visual transparency: show exactly which articles were linked to this story
-      console.log('\n[LINKED TO STORY] Title: "' + anchor.title + '"');
+      console.log(`\n[LINKED → STORY] "${anchor.title}"`);
       for (const a of articleNodes) {
-        console.log(' - Article: "' + a.title + '"');
+        console.log(`  - "${a.title}"`);
       }
 
       logger.info(
         { community: commId, storyId: anchor.dbId, articlesLinked: articleNodes.length },
         'Scenario A: linked articles to anchor story',
       );
+
     } else if (articleNodes.length >= 2) {
-      // Scenario B: New event – create Story, average embeddings (already normalized), re-normalize average
+      // Scenario B: new story — average + renormalize embeddings
       const dim = articleNodes[0].embedding.length;
       const avgEmb = new Float32Array(dim);
       for (const a of articleNodes) {
@@ -254,7 +355,7 @@ export async function runGraphClustering(): Promise<void> {
       }
       const normalizedAvg = Array.from(avgEmb);
 
-      // Title: use the article with the most connections inside the graph
+      // Seed title = article with most graph connections
       let seedArticle = articleNodes[0];
       let maxDegree = -1;
       for (const a of articleNodes) {
@@ -270,10 +371,9 @@ export async function runGraphClustering(): Promise<void> {
       });
 
       for (const article of articleNodes) {
-        const score =
-          graph.hasEdge(article.nodeKey, seedArticle.nodeKey)
-            ? graph.getEdgeAttribute(article.nodeKey, seedArticle.nodeKey, 'weight')
-            : 0;
+        const score = graph.hasEdge(article.nodeKey, seedArticle.nodeKey)
+          ? graph.getEdgeAttribute(article.nodeKey, seedArticle.nodeKey, 'weight')
+          : 0;
 
         await prisma.article.update({
           where: { id: article.dbId },
@@ -287,10 +387,9 @@ export async function runGraphClustering(): Promise<void> {
       linked += articleNodes.length;
       created++;
 
-      // Visual transparency: show exactly which articles were grouped into this new story
-      console.log('\n[NEW STORY] Title: "' + story.title + '"');
+      console.log(`\n[NEW STORY] "${story.title}"`);
       for (const a of articleNodes) {
-        console.log(' - Article: "' + a.title + '"');
+        console.log(`  - "${a.title}"`);
       }
 
       logger.info(
@@ -300,17 +399,18 @@ export async function runGraphClustering(): Promise<void> {
           storyTitle: story.title,
           articlesLinked: articleNodes.length,
         },
-        'Scenario B: created new story from community',
+        'Scenario B: created new story',
       );
+
     } else {
-      // Scenario C: single orphan article – leave story_id as null
+      // Scenario C: single orphan — leave story_id null
       logger.info(
         { community: commId, articleId: articleNodes[0].dbId, title: articleNodes[0].title },
-        'Scenario C: orphan article, no cluster',
+        'Scenario C: orphan article',
       );
     }
   }
 
-  console.log('\n── Summary: ' + linked + ' articles linked, ' + created + ' new stories created ──');
+  console.log(`\n── Summary: ${linked} articles linked, ${created} new stories created ──`);
   logger.info({ linked, storiesCreated: created }, 'Graph clustering complete');
 }
