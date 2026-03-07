@@ -3,10 +3,10 @@ import { UndirectedGraph } from 'graphology';
 import louvain from 'graphology-communities-louvain';
 import { prisma } from '../../../../../packages/db/src';
 import { logger } from '../logger';
-import { cosineSimilarity, getEmbedding, normalizeVector } from './matcher';
-import { embedArticleBatch } from './embeddings';
+import { cosineSimilarityTyped } from './matcher';
+import { embedArticleBatch, preloadModel } from './embeddings';
 
-export const EDGE_WEIGHT_THRESHOLD = 0.85; // minimum cosine similarity to draw an edge
+export const EDGE_WEIGHT_THRESHOLD = 0.92; // minimum (time-decayed) similarity to draw an edge
 const ARTICLE_LOOKBACK_HOURS = 24;
 const STORY_LOOKBACK_HOURS = 48;
 
@@ -17,7 +17,7 @@ interface ClusterNode {
   type: NodeType;
   dbId: string;
   title: string;
-  embedding: number[]; // normalised
+  embedding: Float32Array; // pre-normalized, stored in DB
   createdAt: Date;
 }
 
@@ -27,6 +27,7 @@ interface ClusterNode {
 
 export async function runGraphClustering(): Promise<void> {
   logger.info('Graph clustering: starting');
+  await preloadModel();
 
   const since24h = new Date(Date.now() - ARTICLE_LOOKBACK_HOURS * 3_600_000);
   const since48h = new Date(Date.now() - STORY_LOOKBACK_HOURS * 3_600_000);
@@ -56,8 +57,10 @@ export async function runGraphClustering(): Promise<void> {
   // 2. Ensure embeddings (generate + persist if missing, batch for articles) -
 
   const nodes: ClusterNode[] = [];
+  type ArticleRow = (typeof rawArticles)[number];
+  type StoryRow = (typeof rawStories)[number];
   const articlesNeedingEmbedding = rawArticles.filter(
-    (a) => !a.embedding || !Array.isArray(a.embedding)
+    (a: ArticleRow) => !a.embedding || !Array.isArray(a.embedding)
   );
   const newEmbeddingsById = new Map<string, number[]>();
   if (articlesNeedingEmbedding.length > 0) {
@@ -65,7 +68,7 @@ export async function runGraphClustering(): Promise<void> {
       { count: articlesNeedingEmbedding.length },
       'Batch-generating missing article embeddings (title + lede)'
     );
-    const batchInputs = articlesNeedingEmbedding.map((a) => ({
+    const batchInputs = articlesNeedingEmbedding.map((a: ArticleRow) => ({
       title: a.title,
       content: a.content_plain ?? '',
     }));
@@ -89,24 +92,45 @@ export async function runGraphClustering(): Promise<void> {
       type: 'article',
       dbId: a.id,
       title: a.title,
-      embedding: normalizeVector(emb),
+      embedding: new Float32Array(emb),
       createdAt: a.created_at,
     });
   }
 
-  for (const s of rawStories) {
-    let emb = s.embedding as number[] | null;
-    if (!emb || !Array.isArray(emb)) {
-      logger.info({ storyId: s.id }, 'Generating missing embedding for story');
-      emb = await getEmbedding(s.title);
+  const storiesNeedingEmbedding = rawStories.filter(
+    (s: StoryRow) => !s.embedding || !Array.isArray(s.embedding)
+  );
+  const newStoryEmbeddingsById = new Map<string, number[]>();
+  if (storiesNeedingEmbedding.length > 0) {
+    logger.info(
+      { count: storiesNeedingEmbedding.length },
+      'Batch-generating missing story embeddings'
+    );
+    const batchInputs = storiesNeedingEmbedding.map((s: StoryRow) => ({
+      title: s.title,
+      content: '',
+    }));
+    const batchEmbs = await embedArticleBatch(batchInputs);
+    for (let i = 0; i < storiesNeedingEmbedding.length; i++) {
+      const s = storiesNeedingEmbedding[i];
+      const emb = batchEmbs[i];
+      newStoryEmbeddingsById.set(s.id, emb);
       await prisma.story.update({ where: { id: s.id }, data: { embedding: emb } });
     }
+  }
+
+  for (const s of rawStories) {
+    const emb =
+      (s.embedding as number[] | null) && Array.isArray(s.embedding)
+        ? (s.embedding as number[])
+        : newStoryEmbeddingsById.get(s.id);
+    if (!emb) continue;
     nodes.push({
       nodeKey: `story:${s.id}`,
       type: 'story',
       dbId: s.id,
       title: s.title,
-      embedding: normalizeVector(emb),
+      embedding: new Float32Array(emb),
       createdAt: s.createdAt,
     });
   }
@@ -125,9 +149,14 @@ export async function runGraphClustering(): Promise<void> {
   let edgeCount = 0;
   for (let i = 0; i < nodes.length; i++) {
     for (let j = i + 1; j < nodes.length; j++) {
-      const score = cosineSimilarity(nodes[i].embedding, nodes[j].embedding);
-      if (score >= EDGE_WEIGHT_THRESHOLD) {
-        graph.addEdge(nodes[i].nodeKey, nodes[j].nodeKey, { weight: score });
+      const score = cosineSimilarityTyped(nodes[i].embedding, nodes[j].embedding);
+      const hoursDiff =
+        Math.abs(nodes[i].createdAt.getTime() - nodes[j].createdAt.getTime()) /
+        (60 * 60 * 1000);
+      const timeWeight = Math.exp(-hoursDiff / 36);
+      const finalScore = score * timeWeight;
+      if (finalScore >= EDGE_WEIGHT_THRESHOLD) {
+        graph.addEdge(nodes[i].nodeKey, nodes[j].nodeKey, { weight: finalScore });
         edgeCount++;
       }
     }
@@ -210,14 +239,20 @@ export async function runGraphClustering(): Promise<void> {
         'Scenario A: linked articles to anchor story',
       );
     } else if (articleNodes.length >= 2) {
-      // Scenario B: New event – create Story, average embeddings, use most-connected title
+      // Scenario B: New event – create Story, average embeddings (already normalized), re-normalize average
       const dim = articleNodes[0].embedding.length;
-      const avgEmb = new Array<number>(dim).fill(0);
+      const avgEmb = new Float32Array(dim);
       for (const a of articleNodes) {
         for (let d = 0; d < dim; d++) avgEmb[d] += a.embedding[d];
       }
       for (let d = 0; d < dim; d++) avgEmb[d] /= articleNodes.length;
-      const normalizedAvg = normalizeVector(avgEmb);
+      let norm = 0;
+      for (let d = 0; d < dim; d++) norm += avgEmb[d] * avgEmb[d];
+      norm = Math.sqrt(norm);
+      if (norm > 0) {
+        for (let d = 0; d < dim; d++) avgEmb[d] /= norm;
+      }
+      const normalizedAvg = Array.from(avgEmb);
 
       // Title: use the article with the most connections inside the graph
       let seedArticle = articleNodes[0];

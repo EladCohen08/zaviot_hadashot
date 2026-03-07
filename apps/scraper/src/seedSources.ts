@@ -184,6 +184,23 @@ async function main() {
       }
     });
 
+    const googleNews = await prisma.source.upsert({
+      where: { name: 'Google News' },
+      update: {
+        homepage_url: 'https://news.google.com',
+        discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
+        discovery_url: 'https://news.google.com/rss?hl=iw&gl=IL&ceid=IL:iw',
+        article_url_pattern: '^https?://news\\.google\\.com/rss/articles/.+'
+      },
+      create: {
+        name: 'Google News',
+        homepage_url: 'https://news.google.com',
+        discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
+        discovery_url: 'https://news.google.com/rss?hl=iw&gl=IL&ceid=IL:iw',
+        article_url_pattern: '^https?://news\\.google\\.com/rss/articles/.+'
+      }
+    });
+
     logger.info(
       {
         ynetId: ynet.id,
@@ -195,7 +212,8 @@ async function main() {
         wallaId: walla.id,
         maarivId: maariv.id,
         makorRishonId: makorRishon.id,
-        globesId: globes.id
+        globesId: globes.id,
+        googleNewsId: googleNews.id
       },
       'Seeded sources'
     );

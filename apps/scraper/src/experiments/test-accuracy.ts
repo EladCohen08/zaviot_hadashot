@@ -4,7 +4,7 @@
  */
 import 'dotenv/config';
 // Adjust this import path if your batch function is elsewhere
-import { embedArticleBatch, getEmbedding, normalizeVector } from './lib/ai/embeddings';
+import { embedArticleBatch } from '../lib/ai/embeddings';
 
 export interface Headline {
   text: string;
@@ -17,16 +17,16 @@ export const HEADLINES: Headline[] = [
   { text: 'הירי מאיראן יורט: מיליוני ישראלים נכנסו למרחב המוגן', lede: 'אזעקות הופעלו בכל רחבי הארץ בעקבות שיגור מאות טילים בליסטיים מאיראן.', eventId: 1 },
   { text: 'פיקוד העורף: ניתן לצאת מהמרחב המוגן בכל הארץ, התקפת הטילים הסתיימה', lede: 'לאחר גל היירוטים של מערכות חץ וקלע דוד, הוסרו ההנחיות.', eventId: 1 },
   { text: 'מערכות ההגנה יירטו בהצלחה את מאות הטילים ששוגרו מטהרן למרכז', lede: 'צה"ל מאשר כי רוב מוחלט של הטילים הבליסטיים יורט מחוץ לאטמוספירה.', eventId: 1 },
-  
+
   // Event 2 – IDF strikes in Lebanon (Notice the specific locations)
   { text: 'צה"ל: בין מפקדות חיזבאללה שהותקפו, גם כזו ששימשה את משמרות המהפכה', lede: 'חיל האוויר השלים גל תקיפות בדאחייה בביירות נגד תשתיות טרור.', eventId: 2 },
   { text: 'הפצצות כבדות בביירות: הדאחייה ננטשה לאחר תקיפות חיל האוויר', lede: 'עשן כבד מיתמר מעל בירת לבנון לאחר סדרת פיצוצים עזים.', eventId: 2 },
   { text: 'צה"ל תוקף יעדי טרור בדרום לבנון בתגובה לירי הפצמ"רים', lede: 'ארטילריה וחיל האוויר תוקפים בכפר כילא ומרג\'עיון בדרום לבנון.', eventId: 2 },
 
-  // Event 3 – Real Estate 
+  // Event 3 – Real Estate
   { text: 'הזינוק למרחב המוגן: הקפיצה במחירי הדירות עם ממ"ד', lede: 'בעקבות המלחמה, ישראלים מסרבים לשכור דירות ללא מרחב מוגן תקני.', eventId: 3 },
   { text: 'כמה עולה להסב חדר בדירה לממ"ד תקני? המדריך המלא', lede: 'קבלנים מדווחים על עלייה של מאות אחוזים בביקוש לשיפוץ מיגון.', eventId: 3 },
-  
+
   // Event 4 – Flights
   { text: 'משרד התחבורה: חברת פליי דובאי תשיב את הישראלים שנתקעו באמירויות', lede: 'רכבת אווירית מאיחוד האמירויות תחל לפעול הלילה להשבת הנוסעים.', eventId: 4 },
   { text: 'חברות התעופה הזרות משהות את הטיסות לישראל וממנה', lede: 'גל ביטולים בנתב"ג בעקבות המתיחות הביטחונית מול איראן.', eventId: 4 },
@@ -48,7 +48,8 @@ function round2(n: number): string {
 // SPEED UPGRADE: Inline Float32 Array Dot Product (Bypasses standard JS array overhead)
 function fastDotProduct(vecA: Float32Array, vecB: Float32Array): number {
   let sum = 0;
-  for (let i = 0; i < 384; i++) {
+  const len = Math.min(vecA.length, vecB.length);
+  for (let i = 0; i < len; i++) {
     sum += vecA[i] * vecB[i];
   }
   return sum;
@@ -59,13 +60,13 @@ async function main() {
 
   // 1. NATIVE BATCH EMBEDDING
   const startTime = performance.now();
-  
+
   // Combine title and lede just like the real scraper does
   const batchInput = HEADLINES.map(h => ({ title: h.text, content: h.lede }));
-  
+
   console.log(`📦 Vectorizing ${HEADLINES.length} distinct events in parallel...`);
   const rawEmbeddings = await embedArticleBatch(batchInput);
-  
+
   const duration = performance.now() - startTime;
   console.log(`✅ C++ ONNX execution complete in ${duration.toFixed(0)}ms (${(duration / HEADLINES.length).toFixed(2)}ms/item)\n`);
 
@@ -86,10 +87,10 @@ async function main() {
   for (let i = 0; i < len; i++) {
     for (let j = i + 1; j < len; j++) {
       const score = fastDotProduct(floatEmbeddings[i], floatEmbeddings[j]);
-      pairs.push({ 
-        i, j, 
-        score, 
-        shouldMatch: HEADLINES[i].eventId === HEADLINES[j].eventId 
+      pairs.push({
+        i, j,
+        score,
+        shouldMatch: HEADLINES[i].eventId === HEADLINES[j].eventId
       });
     }
   }
@@ -149,17 +150,17 @@ async function main() {
 
   // 4. THE ULTIMATE SHATTER TEST
   console.log('\n🔬 HARD NEGATIVE SEPARATION PROOF:');
-  
+
   const gazaIndex = HEADLINES.findIndex(h => h.eventId === 7); // Gaza Strike
   const lebanonIndex = HEADLINES.findIndex(h => h.eventId === 2); // Lebanon Strike
-  
+
   if (gazaIndex !== -1 && lebanonIndex !== -1) {
     const hardScore = fastDotProduct(floatEmbeddings[gazaIndex], floatEmbeddings[lebanonIndex]);
     const checkAt = recommendedThreshold ?? 0.85;
-    
+
     console.log(`   Gaza Strike vs Lebanon Strike Similarity: ${hardScore.toFixed(4)}`);
     console.log(`   Threshold cutoff is: ${checkAt.toFixed(2)}`);
-    
+
     if (hardScore < checkAt) {
       console.log('   ✅ SHATTER SUCCESSFUL: The graph will put these in separate clusters!');
     } else {

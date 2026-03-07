@@ -5,14 +5,21 @@
   "scripts": {
     "scraper:seed": "ts-node apps/scraper/src/seedSources.ts",
     "scraper:run": "ts-node apps/scraper/src/main.ts",
+    "scraper:fetch": "ts-node apps/scraper/src/main.ts fetch",
+    "scraper:embed": "ts-node apps/scraper/src/main.ts embed",
+    "scraper:cluster": "ts-node apps/scraper/src/main.ts cluster",
+    "scraper:all": "ts-node apps/scraper/src/main.ts all",
     "scraper:clean": "ts-node apps/scraper/src/clean.ts",
     "scraper:verify": "ts-node apps/scraper/src/verifyArticles.ts",
-    "test:accuracy": "ts-node apps/scraper/src/test-accuracy.ts",
-    "test:graph-accuracy": "ts-node apps/scraper/src/test-graph-accuracy.ts",
+    "test:accuracy": "ts-node apps/scraper/src/experiments/test-accuracy.ts",
+    "test:graph-accuracy": "ts-node apps/scraper/src/experiments/test-graph-accuracy.ts",
     "cluster": "ts-node apps/scraper/src/run-cluster.ts",
     "db:nuke": "ts-node apps/scraper/scripts/clear-db.ts",
     "db:reset-clusters": "ts-node apps/scraper/scripts/reset-clusters.ts",
-    "test:thresholds": "ts-node apps/scraper/src/test-thresholds.ts"
+    "test:thresholds": "ts-node apps/scraper/src/experiments/test-thresholds.ts",
+    "test:embedding": "ts-node apps/scraper/src/experiments/benchmark-embedding.ts",
+    "test:similarity": "ts-node apps/scraper/src/experiments/benchmark-similarity.ts",
+    "test:clustering": "ts-node apps/scraper/src/experiments/benchmark-clustering.ts"
   },
   "workspaces": [
     "apps/*",

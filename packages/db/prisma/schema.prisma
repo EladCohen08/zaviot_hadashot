@@ -11,6 +11,7 @@ datasource db {
 enum DiscoveryMethod {
   SITEMAP
   CRAWL
+  GOOGLE_NEWS_RSS
 }
 
 model Source {
@@ -53,6 +54,7 @@ model Article {
   story                  Story?   @relation(fields: [story_id], references: [id])
   story_similarity_score Float?   // cosine similarity when clustered
   embedding              Json?    // 1024-dim embedding (title + lede) – persisted to avoid re-generation
+  topic                  String?  // harvester category: Security, Conflict, Lebanon, etc.
 
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt

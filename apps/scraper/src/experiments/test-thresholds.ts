@@ -4,8 +4,8 @@
  * and evaluates precision/recall for each. Includes "Hairball Proof" for hard negatives.
  */
 import 'dotenv/config';
-import { cosineSimilarityTyped } from './lib/ai/matcher';
-import { embedArticleBatch } from './lib/ai/embeddings';
+import { cosineSimilarityTyped } from '../lib/ai/matcher';
+import { embedArticleBatch } from '../lib/ai/embeddings';
 
 export interface Headline {
   text: string;
@@ -232,10 +232,6 @@ export const GOLDEN_HEADLINES: Headline[] = [
   },
 ];
 
-function round2(n: number): string {
-  return (Math.round(n * 10000) / 100).toFixed(2);
-}
-
 async function main() {
   const rawThresholds = process.argv.slice(2).map((s) => parseFloat(s));
   const thresholds = rawThresholds.filter((n) => !Number.isNaN(n) && n > 0 && n <= 1);
@@ -310,8 +306,8 @@ async function main() {
       TP,
       FP,
       FN,
-      precision: round2(precision * 100) + '%',
-      recall: round2(recall * 100) + '%',
+      precision: (precision * 100).toFixed(2) + '%',
+      recall: (recall * 100).toFixed(2) + '%',
     });
   }
 

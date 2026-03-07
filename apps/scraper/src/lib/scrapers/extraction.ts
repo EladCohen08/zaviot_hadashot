@@ -120,13 +120,20 @@ export function extractArticleFromHtml(html: string, url: string): ExtractedArti
 
 export async function extractArticleText(url: string): Promise<ExtractedArticle | null> {
   try {
-    const res = await fetch(url, { headers: BROWSER_HEADERS });
+    const res = await fetch(url, {
+      headers: BROWSER_HEADERS,
+      redirect: 'follow',
+    });
     if (!res.ok) {
       logger.warn({ url, status: res.status }, 'Failed to fetch article HTML');
       return null;
     }
     const html = await res.text();
-    return extractArticleFromHtml(html, url);
+    const out = extractArticleFromHtml(html, url);
+    if (out && (res as { url?: string }).url) {
+      out.finalUrl = (res as { url: string }).url;
+    }
+    return out;
   } catch (err) {
     logger.error({ err, url }, 'Error while extracting article text');
     return null;

@@ -11,6 +11,7 @@ async function main() {
     process.exitCode = 1;
   } finally {
     await prisma.$disconnect();
+    process.exit(process.exitCode ?? 0);
   }
 }
 

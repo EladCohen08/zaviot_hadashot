@@ -1,8 +1,8 @@
 import { type PrismaClient } from '@prisma/client';
 import type { MatchResult } from '../../types';
-import { getEmbedding, normalizeVector } from './embeddings';
+import { getEmbedding } from './embeddings';
 
-export { getEmbedding, normalizeVector };
+export { getEmbedding };
 
 export const SIMILARITY_THRESHOLD = 0.85;
 const STORY_LOOKBACK_HOURS = 48;
@@ -59,7 +59,7 @@ export async function matchOrCreateStory(
     for (const story of recentStories) {
       const emb = story.embedding as number[] | null;
       if (!emb || !Array.isArray(emb)) continue;
-      const score = cosineSimilarity(articleEmbedding, normalizeVector(emb));
+      const score = cosineSimilarity(articleEmbedding, emb);
       if (score > bestScore) {
         bestScore = score;
         bestStory = { id: story.id, title: story.title };

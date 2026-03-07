@@ -11,4 +11,24 @@ export interface MatchResult {
 export interface ExtractedArticle {
   title: string;
   contentPlain: string;
+  /** Final URL after redirects (e.g. from Google News redirect). */
+  finalUrl?: string;
+}
+
+/** One article in the JSON output for embeddings/clustering pipeline. */
+export interface ArticleOutput {
+  title: string;
+  link: string;
+  pubDate: string;
+  lede: string;
+  source: string;
+}
+
+/**
+ * Anti-cheating: payload for the Labeling phase (Gold Set). The model must receive ONLY
+ * title_a and title_b — no timestamps, URLs, or other fields — to prevent cheating.
+ */
+export interface LabelingPair {
+  title_a: string;
+  title_b: string;
 }

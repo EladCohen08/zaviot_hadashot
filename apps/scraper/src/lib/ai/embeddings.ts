@@ -1,11 +1,13 @@
 /**
  * FastEmbed-based embedding engine (1024-dim).
- * Highly optimized for Intel CPUs (Lenovo E16 / Raptor Lake) using TypedArrays and dynamic threading.
+ * Optimized for CPU: maxLength 256, batch 256. FastEmbed returns normalized vectors.
  */
+import { fork } from 'child_process';
+import path from 'path';
 import { FlagEmbedding, EmbeddingModel } from 'fastembed';
 
-// 64 is the sweet spot for Intel L3 caches when processing 1024-dim vectors
-const DEFAULT_BATCH_SIZE = 64;
+const MAX_LENGTH = 256;
+const DEFAULT_BATCH_SIZE = 256;
 
 let modelPromise: Promise<FlagEmbedding> | null = null;
 
@@ -13,78 +15,151 @@ function getModel(): Promise<FlagEmbedding> {
   if (!modelPromise) {
     modelPromise = FlagEmbedding.init({
       model: EmbeddingModel.MLE5Large,
+      maxLength: MAX_LENGTH,
+      showDownloadProgress: false,
     });
   }
   return modelPromise;
 }
+
+function getWorkerCount(): number {
+  const n = parseInt(process.env.EMBEDDING_WORKERS || '1', 10);
+  return Math.max(1, Math.min(n, 4));
+}
+
 /**
- * L2-normalize a vector.
- * SPEED UPGRADE: Uses Float32Array for memory continuity. V8 engine runs this much faster than standard arrays.
+ * L2-normalize a vector. Used when averaging embeddings (not for FastEmbed output – it already normalizes).
  */
 export function normalizeVector(vec: number[] | Float32Array): number[] {
   const len = vec.length;
   let norm = 0;
-  
-  // Tight math loop
   for (let i = 0; i < len; i++) {
     norm += vec[i] * vec[i];
   }
-  
   norm = Math.sqrt(norm);
   if (norm === 0) return Array.from(vec);
-  
-  // Typed array for the division step forces fast CPU instructions
   const result = new Float32Array(len);
   for (let i = 0; i < len; i++) {
     result[i] = vec[i] / norm;
   }
-  
   return Array.from(result);
 }
 
-/**
- * Build the single string we embed (no instruction prefix).
- */
-export function buildEmbeddingInput(title: string, content: string): string {
-  const lede = content
-    .split('.')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 3)
-    .join('. ');
-  return `Title: ${title} | Lede: ${lede || title}`;
+/** Ensure Prisma gets a plain number[] (Json column cannot serialize Float32Array). */
+function toNumberArray(vec: number[] | Float32Array): number[] {
+  return Array.isArray(vec) ? vec : Array.from(vec);
 }
 
 /**
- * Embed a single article. Returns a normalized 1024-dim vector.
+ * Build the single string we embed. Title-only to avoid RSS/snippet noise.
+ */
+export function buildEmbeddingInput(title: string, _content?: string): string {
+  return `Title: ${title}`;
+}
+
+/**
+ * Embed a single article. Returns a normalized 1024-dim vector as plain number[] for DB storage.
  */
 export async function embedArticle(title: string, content: string): Promise<number[]> {
   const input = buildEmbeddingInput(title, content || '');
   const model = await getModel();
-  // Using queryEmbed for single items is more efficient in fastembed
-  return normalizeVector(await model.queryEmbed(input));
+  const vec = await model.queryEmbed(input);
+  return toNumberArray(vec);
 }
 
 /**
- * Embed multiple articles in batches.
+ * Embed a batch using the main-thread model. FastEmbed already returns normalized vectors.
  */
-export async function embedArticleBatch(
+async function embedBatchInternal(
   items: Array<{ title: string; content: string }>,
   batchSize: number = DEFAULT_BATCH_SIZE
 ): Promise<number[][]> {
   if (items.length === 0) return [];
   const inputs = items.map(({ title, content }) => buildEmbeddingInput(title, content));
   const model = await getModel();
-  
   const results: number[][] = [];
   const gen = model.passageEmbed(inputs, batchSize);
-  
   for await (const batch of gen) {
     for (const vec of batch) {
-      results.push(normalizeVector(vec));
+      results.push(toNumberArray(vec));
     }
   }
   return results;
+}
+
+/**
+ * Embed using forked child processes. Each process has its own ONNX instance (avoids thread-safety issues).
+ */
+async function embedArticleBatchForked(
+  items: Array<{ title: string; content: string }>,
+  workerCount: number
+): Promise<number[][]> {
+  const chunkSize = Math.ceil(items.length / workerCount);
+  const chunks: Array<{ title: string; content: string }>[] = [];
+  for (let i = 0; i < items.length; i += chunkSize) {
+    chunks.push(items.slice(i, i + chunkSize));
+  }
+
+  const workerScript = path.join(__dirname, 'embedding-worker-fork.ts');
+
+  const results: number[][] = new Array(items.length);
+  const childPromises = chunks.map(
+    (chunk, idx) =>
+      new Promise<void>((resolve, reject) => {
+        const script = workerScript;
+        const child = fork(script, [], {
+          execArgv: ['-r', 'ts-node/register'],
+          stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+        });
+        child.on('message', (msg: { embeddings?: number[][]; error?: string }) => {
+          if (msg.error) {
+            reject(new Error(msg.error));
+          } else {
+            const startIdx = chunks.slice(0, idx).reduce((s, c) => s + c.length, 0);
+            msg.embeddings!.forEach((emb, i) => {
+              results[startIdx + i] = Array.isArray(emb) ? emb : Array.from(emb);
+            });
+            resolve();
+          }
+          child.kill();
+        });
+        child.on('error', reject);
+        child.send({ items: chunk });
+      })
+  );
+
+  await Promise.all(childPromises);
+  return results;
+}
+
+/**
+ * Embed multiple articles in batches. Uses forked processes when EMBEDDING_WORKERS > 1.
+ */
+export async function embedArticleBatch(
+  items: Array<{ title: string; content: string }>,
+  batchSize: number = DEFAULT_BATCH_SIZE
+): Promise<number[][]> {
+  if (items.length === 0) return [];
+
+  const workerCount = getWorkerCount();
+  if (workerCount > 1 && items.length >= 32) {
+    return embedArticleBatchForked(items, workerCount);
+  }
+
+  const results: number[][] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const chunk = items.slice(i, i + batchSize);
+    const batch = await embedBatchInternal(chunk, batchSize);
+    results.push(...batch);
+  }
+  return results;
+}
+
+/**
+ * Preload the embedding model at startup to avoid cold-start latency on first request.
+ */
+export async function preloadModel(): Promise<void> {
+  await getModel();
 }
 
 /**

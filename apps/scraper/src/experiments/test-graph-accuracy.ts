@@ -5,8 +5,8 @@
 import 'dotenv/config';
 import { UndirectedGraph } from 'graphology';
 import louvain from 'graphology-communities-louvain';
-import { cosineSimilarityTyped } from './lib/ai/matcher';
-import { embedArticleBatch } from './lib/ai/embeddings';
+import { cosineSimilarityTyped } from '../lib/ai/matcher';
+import { embedArticleBatch } from '../lib/ai/embeddings';
 
 const THRESHOLD = 0.90;
 
