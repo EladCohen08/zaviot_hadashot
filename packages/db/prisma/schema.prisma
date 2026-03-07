@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum DiscoveryMethod {
+  SITEMAP
+  CRAWL
+}
+
+model Source {
+  id                  String           @id @default(cuid())
+  name                String           @unique
+  homepage_url        String
+  discovery_method    DiscoveryMethod
+  discovery_url       String
+  article_url_pattern String
+
+  created_at          DateTime         @default(now())
+  updated_at          DateTime         @updatedAt
+
+  articles            Article[]
+}
+
+model Story {
+  id        String   @id @default(cuid())
+  title     String   // AI-generated
+  summary   String?  // AI-generated
+  angles    Json?    // bias analysis
+  embedding Json?    // 1024-dim embedding (title + lede) for similarity
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  articles Article[]
+}
+
+model Article {
+  id            String   @id @default(cuid())
+  url           String   @unique
+  title         String
+  content_plain String
+  published_at  DateTime?
+
+  source_id     String
+  source        Source   @relation(fields: [source_id], references: [id])
+
+  story_id               String?
+  story                  Story?   @relation(fields: [story_id], references: [id])
+  story_similarity_score Float?   // cosine similarity when clustered
+  embedding              Json?    // 1024-dim embedding (title + lede) – persisted to avoid re-generation
+
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@index([source_id, published_at])
+  @@index([story_id])
+}
+

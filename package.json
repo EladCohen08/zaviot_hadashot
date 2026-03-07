@@ -1,0 +1,32 @@
+{
+  "name": "zaviot_hadashot",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "scraper:seed": "ts-node apps/scraper/src/seedSources.ts",
+    "scraper:run": "ts-node apps/scraper/src/main.ts",
+    "scraper:clean": "ts-node apps/scraper/src/clean.ts",
+    "scraper:verify": "ts-node apps/scraper/src/verifyArticles.ts",
+    "test:accuracy": "ts-node apps/scraper/src/test-accuracy.ts",
+    "test:graph-accuracy": "ts-node apps/scraper/src/test-graph-accuracy.ts",
+    "cluster": "ts-node apps/scraper/src/run-cluster.ts",
+    "db:nuke": "ts-node apps/scraper/scripts/clear-db.ts",
+    "db:reset-clusters": "ts-node apps/scraper/scripts/reset-clusters.ts",
+    "test:thresholds": "ts-node apps/scraper/src/test-thresholds.ts"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "devDependencies": {
+    "@types/jsdom": "^28.0.0",
+    "@types/node-fetch": "^2.6.13",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.18.0",
+    "@prisma/config": "^7.4.2",
+    "dotenv": "^16.4.5"
+  }
+}
