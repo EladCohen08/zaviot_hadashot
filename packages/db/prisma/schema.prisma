@@ -55,6 +55,8 @@ model Article {
   embedding              Json?    // 1024-dim embedding (title + lede) – persisted to avoid re-generation
   category                String?  // harvester category: Security, Conflict, Lebanon, etc.
   is_gold                 Boolean  @default(false)
+  gemini_processed        Boolean  @default(false)
+  gemini_processed_at     DateTime?
 
   @@index([source_id, published_at])
   @@index([story_id])

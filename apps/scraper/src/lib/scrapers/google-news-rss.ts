@@ -11,6 +11,25 @@ const RSS_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const BATCH_SIZE = 50;
 
+/** Lowercase substrings: sources whose name contains any of these are skipped as SEO spam. */
+const SPAM_BLACKLIST = [
+  'vietnam.vn',
+  'mix-vale',
+  'sortir',
+  'konrad',
+  'kyiv1',
+  'euromix',
+  'portugal news',
+  'iustitiabg',
+  'indeksonline',
+  'aeroflap',
+  'britishtheatre',
+  'globenewswire',
+  'yogonet',
+  'world council',
+  'pressreader',
+];
+
 export interface GoogleNewsRssInput {
   sites?: string[];
   queries?: string[];
@@ -121,7 +140,9 @@ export async function parseGoogleNewsRssXml(
 
     const { headline, source: sourceFromTitle } = parseTitle(titleStr);
     const rawSource = (item.creator as string) ?? (item.source as string) ?? sourceFromTitle;
-    
+    const rawSourceLower = (rawSource ?? '').toLowerCase();
+    if (SPAM_BLACKLIST.some((sub) => rawSourceLower.includes(sub))) continue;
+
     const isKnownSource = Array.from(ALLOWED_HEBREW_SOURCES).some((allowed) => 
       rawSource && rawSource.includes(allowed)
     );
