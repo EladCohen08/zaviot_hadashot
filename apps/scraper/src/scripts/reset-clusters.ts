@@ -1,11 +1,10 @@
 import 'dotenv/config';
-import { prisma } from '../../../packages/db/src';
+import { prisma } from '../../../../packages/db/src';
 
 /**
  * Soft Reset: Clears all clustering math without losing scraped articles.
  * - Sets story_id = null and story_similarity_score = null for ALL Article records.
  * - Deletes all records in the Story table.
- * Run with: npm run db:reset-clusters (from repo root)
  */
 async function main() {
   const updated = await prisma.article.updateMany({

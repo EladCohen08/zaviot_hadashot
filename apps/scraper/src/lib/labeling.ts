@@ -37,7 +37,7 @@ const LABELING_SAMPLE_SIZE = 500;
 export async function runLabelingPhase(): Promise<void> {
   const articles = await prisma.article.findMany({
     take: LABELING_SAMPLE_SIZE * 2,
-    orderBy: { created_at: 'desc' },
+    orderBy: { published_at: 'desc' },
     select: { id: true, title: true },
   });
   if (articles.length < 2) {

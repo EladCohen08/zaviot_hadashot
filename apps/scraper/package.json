@@ -6,11 +6,18 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "ts-node src/main.ts",
+    "nuke": "ts-node src/nuke.ts",
+    "fetch": "ts-node src/fast-collect.ts",
+    "discover": "echo 'Discover script runs here'",
+    "stats": "ts-node src/stats.ts",
+    "export-gold": "echo 'Export script runs here'",
     "seed": "ts-node src/seedSources.ts",
     "seed-harvest": "ts-node src/seed-harvest.ts",
     "fast-collect": "dotenv -e ../../.env -- ts-node src/fast-collect.ts",
     "refine": "dotenv -e ../../.env -- ts-node src/refine-local.ts",
-    "google-news-json": "ts-node src/run-google-news-json.ts"
+    "google-news-json": "ts-node src/run-google-news-json.ts",
+    "extract": "ts-node src/scripts/llm-clustering/extractor.ts",
+    "inject": "ts-node src/scripts/llm-clustering/injector.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
@@ -25,7 +32,7 @@
     "jsdom": "^24.0.0",
     "node-fetch": "^2.6.7",
     "ollama": "^0.6.3",
-    "p-limit": "^6.1.0",
+    "p-limit": "^3.1.0",
     "pino": "^9.0.0",
     "rss-parser": "^3.13.0"
   },

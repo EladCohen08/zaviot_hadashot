@@ -1,0 +1,9 @@
+{
+  "name": "@zaviot/ai",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "embed": "python3 src/sync_engine.py",
+    "cluster": "echo 'Clustering script runs here'"
+  }
+}

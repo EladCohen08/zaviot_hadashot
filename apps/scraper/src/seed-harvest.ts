@@ -153,12 +153,12 @@ async function loadTopicCounts(): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   for (const topic of VALID_CATEGORIES) counts[topic] = 0;
   const rows = await prisma.article.groupBy({
-    by: ['topic'],
-    where: { topic: { not: null } },
+    by: ['category'],
+    where: { category: { not: null } },
     _count: { id: true },
   });
   for (const row of rows) {
-    if (row.topic && VALID_CATEGORIES_SET.has(row.topic)) counts[row.topic] = row._count.id;
+    if (row.category && VALID_CATEGORIES_SET.has(row.category)) counts[row.category] = row._count.id ?? 0;
   }
   return counts;
 }
@@ -301,10 +301,9 @@ async function main(): Promise<void> {
       const data = validToInsert.map(({ article, category }) => ({
         url: article.link,
         title: article.title,
-        content_plain: '',
         published_at: article.pubDate ? new Date(article.pubDate) : null,
         source_id: sourceId,
-        topic: category,
+        category,
       }));
 
       let inserted = 0;

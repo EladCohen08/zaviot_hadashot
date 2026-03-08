@@ -41,10 +41,9 @@ model Story {
 }
 
 model Article {
-  id            String   @id @default(cuid())
-  url           String   @unique
+  id            String    @id @default(cuid())
+  url           String    @unique
   title         String
-  content_plain String
   published_at  DateTime?
 
   source_id     String
@@ -54,10 +53,8 @@ model Article {
   story                  Story?   @relation(fields: [story_id], references: [id])
   story_similarity_score Float?   // cosine similarity when clustered
   embedding              Json?    // 1024-dim embedding (title + lede) – persisted to avoid re-generation
-  topic                  String?  // harvester category: Security, Conflict, Lebanon, etc.
-
-  created_at    DateTime @default(now())
-  updated_at    DateTime @updatedAt
+  category                String?  // harvester category: Security, Conflict, Lebanon, etc.
+  is_gold                 Boolean  @default(false)
 
   @@index([source_id, published_at])
   @@index([story_id])

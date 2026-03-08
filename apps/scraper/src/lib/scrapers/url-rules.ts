@@ -3,6 +3,29 @@
  * Scalable design: global blocklist + per-domain allowlist (no giant if/else).
  */
 
+/** Allowed Hebrew source names (RSS source string). Used by Google News RSS to filter by source, not URL. */
+export const ALLOWED_HEBREW_SOURCES = new Set([
+  'ynet',
+  'הארץ',
+  'N12',
+  'mako',
+  'וואלה',
+  'כאן',
+  '14',
+  'ישראל היום',
+  'מעריב',
+  'כלכליסט',
+  'גלובס',
+  'סרוגים',
+  'כיפה',
+  'אייס',
+  'מקור ראשון',
+  'ערוץ 7',
+  'TheMarker',
+  'עכשיו 14',
+  'Ice',
+]);
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -35,7 +58,7 @@ const GLOBAL_BLOCKLIST: readonly RegExp[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Top 10 Israeli news domains: allowed path patterns (must match at least one)
+// Top 15+ Israeli news domains: allowed path patterns (must match at least one)
 // ---------------------------------------------------------------------------
 
 export const DOMAIN_RULES: DomainRules = {
@@ -80,6 +103,12 @@ export const DOMAIN_RULES: DomainRules = {
   'themarker.com': [
     /\/ty-article\//,
   ],
+  'globes.co.il': [/\//],
+  'makorrishon.co.il': [/\//],
+  'srugim.co.il': [/\//],
+  'kipa.co.il': [/\//],
+  'ice.co.il': [/\//],
+  'inn.co.il': [/\//],
 };
 
 // ---------------------------------------------------------------------------

@@ -48,28 +48,24 @@ Category: Society / Culture
 type Quota = Record<string, number>;
 
 // --- ASYNC DB QUEUE (The Speed Hack) ---
-let dbQueue: { id: string, topic: string }[] = [];
+let dbQueue: { id: string; category: string }[] = [];
 
 async function flushDbQueue(force = false) {
   if (dbQueue.length === 0) return;
   if (!force && dbQueue.length < 20) return; // Wait until we have 20
 
-  // Atomically extract the current batch and clear the queue for new items
   const batch = dbQueue.splice(0, dbQueue.length);
-  
-  // Group by topic for SIMD-style database writes
-  const byTopic: Record<string, string[]> = {};
+  const byCategory: Record<string, string[]> = {};
   for (const item of batch) {
-    if (!byTopic[item.topic]) byTopic[item.topic] = [];
-    byTopic[item.topic].push(item.id);
+    if (!byCategory[item.category]) byCategory[item.category] = [];
+    byCategory[item.category].push(item.id);
   }
 
-  // Fire and forget (runs in background)
   await Promise.all(
-    Object.entries(byTopic).map(([topic, ids]) =>
+    Object.entries(byCategory).map(([category, ids]) =>
       prisma.article.updateMany({
         where: { id: { in: ids } },
-        data: { topic },
+        data: { category },
       })
     )
   );
@@ -80,13 +76,13 @@ async function loadQuota(): Promise<Quota> {
   const quota: Quota = {};
   for (const c of VALID_CATEGORIES) quota[c] = 0;
   const rows = await prisma.article.groupBy({
-    by: ['topic'],
-    where: { topic: { not: null, in: VALID_CATEGORIES } },
+    by: ['category'],
+    where: { category: { not: null, in: VALID_CATEGORIES } },
     _count: { id: true },
   });
   for (const row of rows) {
-    if (row.topic && VALID_CATEGORIES_SET.has(row.topic)) {
-      quota[row.topic] = row._count.id;
+    if (row.category && VALID_CATEGORIES_SET.has(row.category)) {
+      quota[row.category] = row._count.id ?? 0;
     }
   }
   return quota;
@@ -98,7 +94,7 @@ function allCategoriesFull(quota: Quota): boolean {
 
 async function fetchPendingBuffer(): Promise<Array<{ id: string; title: string }>> {
   return prisma.article.findMany({
-    where: { topic: 'PENDING' },
+    where: { category: 'PENDING' },
     orderBy: { published_at: 'desc' },
     take: BUFFER_SIZE,
     select: { id: true, title: true },
@@ -156,7 +152,7 @@ async function classifyAndSave(article: { id: string; title: string }, quota: Qu
   }
 
   // Push to async queue instead of awaiting DB directly
-  dbQueue.push({ id: article.id, topic });
+  dbQueue.push({ id: article.id, category: topic });
   flushDbQueue(); // Will only actually flush if length >= 20
 
   const headline = article.title.slice(0, 40).padEnd(40, ' ');

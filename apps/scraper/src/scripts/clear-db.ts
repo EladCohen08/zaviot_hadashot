@@ -1,9 +1,8 @@
 import 'dotenv/config';
-import { prisma } from '../../../packages/db/src';
+import { prisma } from '../../../../packages/db/src';
 
 /**
  * Nuke script: deletes all records from Article and Story tables.
- * Run with: npm run db:nuke (from repo root)
  */
 async function main() {
   const deletedArticles = await prisma.article.deleteMany({});

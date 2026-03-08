@@ -1,17 +1,16 @@
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import 'dotenv/config';
+import { prisma } from '../../../../packages/db/src';
 
 async function main() {
   console.log("🧹 Resetting all articles back to 'PENDING'...");
-  
+
   const result = await prisma.article.updateMany({
-    where: { 
-      topic: { not: 'PENDING' } 
+    where: {
+      category: { not: 'PENDING' },
     },
-    data: { 
-      topic: 'PENDING' 
-    }
+    data: {
+      category: 'PENDING',
+    },
   });
 
   console.log(`✅ Reset complete! ${result.count} articles wiped clean and moved back to PENDING.`);

@@ -1,6 +1,6 @@
 import 'dotenv/config';
-import { prisma } from '../../../packages/db/src';
-import { logger } from './lib/logger';
+import { prisma } from '../../../../packages/db/src';
+import { logger } from '../lib/logger';
 
 async function main() {
   try {
@@ -18,4 +18,3 @@ main().catch((err) => {
   logger.error({ err }, 'Fatal error in clean script');
   process.exitCode = 1;
 });
-

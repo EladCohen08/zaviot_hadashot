@@ -4,7 +4,7 @@ import { prisma } from '../../../packages/db/src';
 async function main() {
   try {
     const articles = await prisma.article.findMany({
-      orderBy: { created_at: 'desc' },
+      orderBy: { published_at: 'desc' },
       take: 20,
       include: {
         source: { select: { name: true } },
