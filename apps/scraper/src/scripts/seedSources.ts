@@ -1,6 +1,6 @@
 import 'dotenv/config';
-import { prisma, DiscoveryMethod } from '../../../packages/db/src';
-import { logger } from './lib/logger';
+import { prisma, DiscoveryMethod } from '../../../../packages/db/src';
+import { logger } from '../lib/logger';
 
 async function main() {
   try {
@@ -229,4 +229,3 @@ main().catch((err) => {
   logger.error({ err }, 'Unhandled error in seedSources');
   process.exitCode = 1;
 });
-

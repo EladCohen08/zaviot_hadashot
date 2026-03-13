@@ -52,6 +52,15 @@ class RateLimit429Error extends Error {
   }
 }
 
+/** Strip query params and trailing slash for stable dedup and DB lookups. */
+function normalizeUrl(rawUrl: string): string {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return rawUrl || '';
+  let u = rawUrl.trim();
+  const q = u.indexOf('?');
+  if (q !== -1) u = u.slice(0, q);
+  return u.replace(/\/+$/, '') || u;
+}
+
 function formatDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -280,14 +289,15 @@ async function main(): Promise<void> {
       }> = [];
 
       for (const a of flat) {
-        if (globalSeenSet.has(a.link)) continue;
-        globalSeenSet.add(a.link);
-        
+        const normUrl = normalizeUrl(a.link);
+        if (globalSeenSet.has(normUrl)) continue;
+        globalSeenSet.add(normUrl);
+
         const normalizedName = normalizeSourceName(a.source);
         const sourceId = sourceNameToDbId.get(normalizedName) || googleNewsSource.id;
 
         toInsert.push({
-          url: a.link,
+          url: normUrl,
           title: a.title,
           published_at: a.pubDate ? new Date(a.pubDate) : null,
           source_id: sourceId,

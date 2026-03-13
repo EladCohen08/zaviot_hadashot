@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { prisma } from '../../../packages/db/src';
+import { prisma } from '../../../../packages/db/src';
 
 async function main() {
   const total = await prisma.article.count();

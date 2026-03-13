@@ -1,0 +1,755 @@
+
+
+// ==========================================
+// apps/feed/app/not-found.tsx
+// ==========================================
+export default function NotFound() {
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center px-4">
+      <h1 className="text-2xl font-bold text-surface-900">404</h1>
+      <p className="mt-2 text-surface-600">הדף לא נמצא</p>
+      <a href="/" className="mt-4 text-accent hover:underline">
+        חזרה לדף הבית
+      </a>
+    </div>
+  );
+}
+
+
+// ==========================================
+// apps/feed/app/layout.tsx
+// ==========================================
+import type { Metadata } from 'next';
+import './globals.css';
+
+export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: 'Zaviot | חדשות ממקורות רבים',
+  description: 'צפה באותו סיפור מכל המקורות — כמו Ground News בעברית.',
+};
+
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <html lang="he" dir="rtl">
+      <body className="min-h-screen font-sans">{children}</body>
+    </html>
+  );
+}
+
+
+// ==========================================
+// apps/feed/app/globals.css
+// ==========================================
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-geist-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'DM Sans', var(--font-geist-sans);
+}
+
+@layer base {
+  html {
+    @apply antialiased;
+  }
+  body {
+    @apply bg-surface-50 text-surface-800;
+  }
+}
+
+/* RTL-friendly for Hebrew content */
+[dir="rtl"] {
+  text-align: right;
+}
+
+/* Smooth focus for accessibility */
+a:focus-visible,
+button:focus-visible {
+  @apply outline-2 outline-offset-2 outline-accent;
+}
+
+
+// ==========================================
+// apps/feed/app/page.tsx
+// ==========================================
+import { StoriesGrid } from '@/components/StoriesGrid';
+
+export default function Home() {
+  return (
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-10 border-b border-surface-200 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
+          <div className="flex items-baseline gap-2">
+            <h1 className="text-xl font-bold text-surface-900">Zaviot</h1>
+            <span className="text-sm text-surface-500">
+              זוויות חדשות - כל צד, בלי לתפוס צד.
+            </span>
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-8">
+        <StoriesGrid />
+      </main>
+    </div>
+  );
+}
+
+
+// ==========================================
+// apps/feed/app/global-error.tsx
+// ==========================================
+'use client';
+
+export default function GlobalError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  return (
+    <html lang="he" dir="rtl">
+      <body>
+        <div style={{ padding: '2rem', textAlign: 'center', fontFamily: 'system-ui' }}>
+          <h1>שגיאה</h1>
+          <p>{error.message}</p>
+          <button onClick={() => reset()} style={{ marginTop: '1rem', padding: '0.5rem 1rem' }}>
+            נסה שוב
+          </button>
+        </div>
+      </body>
+    </html>
+  );
+}
+
+
+// ==========================================
+// apps/feed/app/story/[id]/page.tsx
+// ==========================================
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { prisma } from '@zaviot/db';
+import type { Story as PrismaStory, Article as PrismaArticle, Source as PrismaSource } from '@zaviot/db';
+
+type StoryWithArticles = PrismaStory & {
+  articles: (PrismaArticle & { source: PrismaSource })[];
+};
+
+function isGoogleNewsArticle(a: PrismaArticle & { source: PrismaSource }) {
+  const name = a.source?.name?.toLowerCase?.() ?? '';
+  return name.includes('google news') || a.url.includes('news.google.com');
+}
+
+function truncateWords(text: string, limit: number) {
+  const words = text.trim().split(/\s+/);
+  if (words.length <= limit) return text.trim();
+  return `${words.slice(0, limit).join(' ')}…`;
+}
+
+async function getStory(id: string): Promise<StoryWithArticles | null> {
+  const story = await prisma.story.findUnique({
+    where: { id },
+    include: {
+      articles: {
+        include: {
+          source: true,
+        },
+        orderBy: { published_at: 'desc' },
+      },
+    },
+  });
+  if (!story) return null;
+
+  const filtered = story.articles.filter((a) => !isGoogleNewsArticle(a));
+  return { ...story, articles: filtered };
+}
+
+export default async function StoryPage({ params }: { params: { id: string } }) {
+  const story = await getStory(params.id);
+  if (!story || story.articles.length === 0) {
+    return notFound();
+  }
+
+  const primary = story.articles[0];
+  const heroImage = primary.top_image_url || 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=1200&q=80';
+
+  return (
+    <div className="min-h-screen bg-surface-50">
+      <div className="mx-auto max-w-5xl px-4 py-8">
+        <Link
+          href="/"
+          className="mb-4 inline-block text-sm text-surface-500 hover:text-surface-700"
+        >
+          ← חזרה לפיד
+        </Link>
+
+        {/* Hero section */}
+        <div className="overflow-hidden rounded-3xl border border-surface-200 bg-white shadow-card">
+          <div className="relative aspect-[16/7] w-full overflow-hidden bg-surface-100">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={heroImage}
+              alt=""
+              className="h-full w-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
+            <div className="absolute bottom-0 right-0 p-6 text-right text-white">
+              <p className="mb-2 text-xs uppercase tracking-[0.2em] text-white/70">
+                זווית סיפור
+              </p>
+              <h1 className="text-2xl font-semibold leading-tight md:text-3xl">
+                {story.title || primary.title}
+              </h1>
+              <p className="mt-2 text-xs text-white/70">
+                {new Date(story.createdAt).toLocaleString('he-IL', {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-6 p-6">
+            {/* Summary */}
+            <section className="rounded-xl bg-surface-50 p-4">
+              <h2 className="mb-2 text-sm font-semibold text-surface-700">סיכום</h2>
+              {story.summary ? (
+                <p className="text-sm leading-relaxed text-surface-800">{story.summary}</p>
+              ) : (
+                <p className="text-sm italic text-surface-500">Generating summary...</p>
+              )}
+            </section>
+
+            {/* Sources list */}
+            <section>
+              <h2 className="mb-3 text-sm font-semibold text-surface-700">
+                מקורות המסקרים את הסיפור
+              </h2>
+              <div className="space-y-3">
+                {story.articles.map((article) => (
+                  <a
+                    key={article.id}
+                    href={article.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block rounded-xl border border-surface-200 bg-surface-50 p-4 text-right transition hover:border-accent/40 hover:bg-white hover:shadow-card-hover"
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2 text-xs text-surface-500">
+                      <span className="font-medium text-surface-700">
+                        {article.source?.name ?? 'מקור'}
+                      </span>
+                      {article.published_at && (
+                        <span>
+                          {new Date(article.published_at as unknown as string).toLocaleString(
+                            'he-IL',
+                            {
+                              day: 'numeric',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            }
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm font-semibold text-surface-900">
+                      {article.title}
+                    </p>
+                    {article.description && (
+                      <p className="mt-1 text-sm text-surface-600">
+                        {truncateWords(article.description, 20)}
+                      </p>
+                    )}
+                  </a>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+
+// ==========================================
+// apps/feed/app/api/stories/route.ts
+// ==========================================
+import { NextResponse } from 'next/server';
+import { prisma } from '@zaviot/db';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+export async function GET() {
+  try {
+    const stories = await prisma.story.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      include: {
+        articles: {
+          include: {
+            source: true,
+          },
+          orderBy: { published_at: 'desc' },
+        },
+      },
+    });
+
+    // Hide Google News aggregator entries from the feed – we care about real sources.
+    const cleaned = stories.map((story) => ({
+      ...story,
+      articles: story.articles.filter((a) => {
+        const name = (a.source as any)?.name?.toLowerCase?.() ?? '';
+        const isGoogle =
+          name.includes('google news') || a.url.includes('news.google.com');
+        return !isGoogle;
+      }),
+    }));
+
+    return NextResponse.json(cleaned);
+  } catch (e) {
+    console.error('Stories API error:', e);
+    return NextResponse.json(
+      { error: 'Failed to fetch stories' },
+      { status: 500 }
+    );
+  }
+}
+
+
+// ==========================================
+// apps/feed/app/error.tsx
+// ==========================================
+'use client';
+
+export default function Error({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center px-4">
+      <h1 className="text-2xl font-bold text-surface-900">שגיאה</h1>
+      <p className="mt-2 text-surface-600">{error?.message ?? 'משהו השתבש'}</p>
+      <button
+        onClick={() => reset()}
+        className="mt-4 rounded-lg bg-accent px-4 py-2 text-white hover:bg-accent-hover"
+      >
+        נסה שוב
+      </button>
+    </div>
+  );
+}
+
+
+// ==========================================
+// apps/feed/app/types.ts
+// ==========================================
+export type Source = {
+  id: string;
+  name: string;
+  homepage_url: string;
+};
+
+export type Article = {
+  id: string;
+  url: string;
+  title: string;
+  description: string | null;
+  top_image_url: string | null;
+  published_at: string | null;
+  source_id: string;
+  source: Source;
+};
+
+export type Story = {
+  id: string;
+  title: string;
+  summary: string | null;
+  createdAt: string;
+  updatedAt: string;
+  articles: Article[];
+};
+
+
+// ==========================================
+// apps/feed/components/ArticlePreviewBubble.tsx
+// ==========================================
+'use client';
+
+import { useState } from 'react';
+import type { Article } from '@/app/types';
+
+const FAVICON = 'https://www.google.com/s2/favicons?domain=';
+
+type Props = {
+  article: Article;
+  children: React.ReactNode;
+};
+
+export function ArticlePreviewBubble({ article, children }: Props) {
+  const [open, setOpen] = useState(false);
+  const domain = article.source?.homepage_url
+    ? new URL(article.source.homepage_url).hostname
+    : '';
+  const favicon = domain ? `${FAVICON}${encodeURIComponent(domain)}&sz=32` : null;
+
+  return (
+    <div className="relative inline-block">
+      <a
+        href={article.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 rounded-full border border-surface-200 bg-white px-2.5 py-1 text-sm text-surface-700 shadow-card transition hover:border-accent/30 hover:shadow-card-hover"
+        onClick={(e) => {
+          // Don’t trigger parent StoryCard navigation when clicking the chip itself.
+          e.stopPropagation();
+        }}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+      >
+        {favicon && (
+          <img
+            src={favicon}
+            alt=""
+            className="h-4 w-4 rounded-full object-contain"
+            width={16}
+            height={16}
+          />
+        )}
+        <span className="font-medium text-surface-800">{article.source?.name ?? 'מקור'}</span>
+        {children}
+      </a>
+      {open && (
+        <div
+          className="absolute bottom-full left-0 z-20 mb-2 w-72 rounded-xl border border-surface-200 bg-white p-3 shadow-bubble"
+          role="tooltip"
+        >
+          <p className="text-sm font-semibold text-surface-900 line-clamp-2">{article.title}</p>
+          {article.description && (
+            <p className="mt-1 text-xs text-surface-500 line-clamp-3">{article.description}</p>
+          )}
+          <p className="mt-2 text-xs text-surface-400">
+            {article.published_at
+              ? new Date(article.published_at).toLocaleDateString('he-IL', {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                })
+              : ''}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ==========================================
+// apps/feed/components/StoriesGrid.tsx
+// ==========================================
+'use client';
+
+import { useEffect, useState } from 'react';
+import { StoryCard } from './StoryCard';
+import type { Story } from '@/app/types';
+
+export function StoriesGrid() {
+  const [stories, setStories] = useState<Story[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/stories')
+      .then((r) => {
+        if (!r.ok) throw new Error(r.statusText);
+        return r.json();
+      })
+      .then(setStories)
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div
+            key={i}
+            className="h-80 animate-pulse rounded-2xl bg-surface-200"
+            aria-hidden
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-rose-800">
+        <p className="font-medium">שגיאה בטעינת הסיפורים</p>
+        <p className="mt-1 text-sm">{error}</p>
+        <p className="mt-2 text-xs">
+          ודא ש־DATABASE_URL מוגדר ב־.env.local (העתק מ-.env שבשורש הפרויקט).
+        </p>
+      </div>
+    );
+  }
+
+  if (stories.length === 0) {
+    return (
+      <div className="rounded-xl border border-surface-200 bg-surface-50 p-12 text-center text-surface-600">
+        <p className="font-medium">אין עדיין סיפורים</p>
+        <p className="mt-1 text-sm">הרץ את הצינור (fetch → embed → cluster) כדי ליצור סיפורים.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      {stories.map((story) => (
+        <StoryCard key={story.id} story={story} />
+      ))}
+    </div>
+  );
+}
+
+
+// ==========================================
+// apps/feed/components/StoryCard.tsx
+// ==========================================
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { SourceBar } from './SourceBar';
+import { ArticlePreviewBubble } from './ArticlePreviewBubble';
+import type { Story as StoryType } from '@/app/types';
+
+const PLACEHOLDER_IMAGE =
+  'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=800&q=80';
+
+type Props = {
+  story: StoryType;
+};
+
+export function StoryCard({ story }: Props) {
+  const router = useRouter();
+
+  // Hide Google News aggregator entries; show only real outlets
+  const visibleArticles = (story.articles ?? []).filter((a) => {
+    const name = (a.source as any)?.name?.toLowerCase?.() ?? '';
+    const isGoogle =
+      name.includes('google news') || a.url.includes('news.google.com');
+    return !isGoogle;
+  });
+
+  const firstArticle = visibleArticles[0];
+  const displayTitle = story.title || firstArticle?.title || 'ללא כותרת';
+  const imageUrl = firstArticle?.top_image_url || PLACEHOLDER_IMAGE;
+
+  const sourceCounts = (() => {
+    const byId = new Map<string, { name: string; count: number; id: string }>();
+    for (const a of visibleArticles) {
+      const s = a.source as any;
+      if (!s) continue;
+      const cur = byId.get(s.id);
+      if (cur) cur.count += 1;
+      else byId.set(s.id, { id: s.id, name: s.name, count: 1 });
+    }
+    return Array.from(byId.values());
+  })();
+
+  const handleOpen = () => {
+    router.push(`/story/${story.id}`);
+  };
+
+  return (
+    <article
+      className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-card transition hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-card-hover"
+      role="button"
+      tabIndex={0}
+      onClick={handleOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleOpen();
+        }
+      }}
+    >
+      {/* Image: first article's top_image or placeholder */}
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-surface-100">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={imageUrl}
+          alt=""
+          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          sizes="(max-width: 768px) 100vw, 400px"
+          onError={(e) => {
+            (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE;
+          }}
+        />
+      </div>
+
+      <div className="flex flex-1 flex-col p-4">
+        {/* Title (representative) */}
+        <h2 className="text-lg font-semibold leading-snug text-surface-900">
+          {displayTitle}
+        </h2>
+
+        {/* Source badges + preview bubbles */}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {visibleArticles.map((art) => (
+            <ArticlePreviewBubble key={art.id} article={art}>
+              <span className="sr-only"> — {art.title}</span>
+            </ArticlePreviewBubble>
+          ))}
+        </div>
+
+        {/* Summary area */}
+        <div className="mt-3 rounded-lg bg-surface-50 p-3">
+          {story.summary ? (
+            <p className="text-sm leading-relaxed text-surface-700">
+              {story.summary}
+            </p>
+          ) : (
+            <p className="text-sm italic text-surface-400">
+              Generating summary...
+            </p>
+          )}
+        </div>
+
+        {/* Source distribution bar */}
+        <div className="mt-3">
+          <SourceBar sources={sourceCounts} />
+        </div>
+      </div>
+    </article>
+  );
+}
+
+
+
+// ==========================================
+// apps/feed/components/SourceBar.tsx
+// ==========================================
+'use client';
+
+import { useMemo } from 'react';
+
+type SourceCount = { name: string; count: number; id: string };
+
+type Props = {
+  sources: SourceCount[];
+  className?: string;
+};
+
+export function SourceBar({ sources, className = '' }: Props) {
+  const total = useMemo(() => sources.reduce((s, x) => s + x.count, 0), [sources]);
+  const segments = useMemo(
+    () =>
+      total > 0
+        ? sources.map((s) => ({
+            ...s,
+            pct: Math.max((s.count / total) * 100, 2),
+          }))
+        : [],
+    [sources, total]
+  );
+
+  if (segments.length === 0) return null;
+
+  const colors = [
+    'bg-blue-500',
+    'bg-emerald-500',
+    'bg-amber-500',
+    'bg-rose-500',
+    'bg-violet-500',
+    'bg-cyan-500',
+  ];
+
+  return (
+    <div className={className}>
+      <div className="flex h-2 w-full overflow-hidden rounded-full bg-surface-200">
+        {segments.map((seg, i) => (
+          <div
+            key={seg.id}
+            className={`${colors[i % colors.length]} transition-all duration-300`}
+            style={{ width: `${seg.pct}%` }}
+            title={`${seg.name}: ${seg.count}`}
+          />
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-surface-500">
+        {segments.map((s) => `${s.name} (${s.count})`).join(' · ')}
+      </p>
+    </div>
+  );
+}
+
+
+// ==========================================
+// apps/feed/tailwind.config.ts
+// ==========================================
+import type { Config } from 'tailwindcss';
+
+const config: Config = {
+  content: [
+    './app/**/*.{js,ts,jsx,tsx,mdx}',
+    './components/**/*.{js,ts,jsx,tsx,mdx}',
+  ],
+  theme: {
+    extend: {
+      fontFamily: {
+        sans: ['var(--font-geist-sans)', 'system-ui', 'sans-serif'],
+        display: ['var(--font-display)', 'var(--font-geist-sans)', 'system-ui', 'sans-serif'],
+      },
+      colors: {
+        surface: {
+          50: '#f8f9fb',
+          100: '#f0f2f5',
+          200: '#e4e8ed',
+          800: '#1e2329',
+          900: '#13161a',
+        },
+        accent: {
+          DEFAULT: '#2563eb',
+          hover: '#1d4ed8',
+          muted: '#dbeafe',
+        },
+      },
+      boxShadow: {
+        card: '0 1px 3px 0 rgb(0 0 0 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.06)',
+        'card-hover': '0 4px 12px -2px rgb(0 0 0 / 0.08), 0 4px 8px -4px rgb(0 0 0 / 0.04)',
+        bubble: '0 8px 24px -4px rgb(0 0 0 / 0.12), 0 4px 8px -4px rgb(0 0 0 / 0.06)',
+      },
+    },
+  },
+  plugins: [],
+};
+
+export default config;
+
+
+// ==========================================
+// apps/feed/next-env.d.ts
+// ==========================================
+/// <reference types="next" />
+/// <reference types="next/image-types/global" />
+/// <reference types="next/navigation-types/compat/navigation" />
+
+// NOTE: This file should not be edited
+// see https://nextjs.org/docs/app/building-your-application/configuring/typescript for more information.

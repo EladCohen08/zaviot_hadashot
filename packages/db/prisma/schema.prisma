@@ -3,9 +3,82 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "postgresql"
+}
+
+model Source {
+  id                  String          @id @default(cuid())
+  name                String          @unique
+  homepage_url        String
+  discovery_method    DiscoveryMethod
+  discovery_url       String
+  article_url_pattern String
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+  articles            Article[]
+}
+
+model Story {
+  id             String    @id @default(cuid())
+  title          String
+  embedding      Json?
+  createdAt      DateTime  @default(now())
+  angles         Json?
+  summary        String?
+  updatedAt      DateTime  @updatedAt
+  centroidMatch  Float?
+  lastActivityAt DateTime  @default(now())
+  articles       Article[]
+}
+
+model ArticleEdge {
+  id         String   @id @default(cuid())
+  articleAId String
+  articleBId String
+  score      Float
+  scoredAt   DateTime @default(now())
+  articleA   Article  @relation("EdgeA", fields: [articleAId], references: [id], onDelete: Cascade)
+  articleB   Article  @relation("EdgeB", fields: [articleBId], references: [id], onDelete: Cascade)
+
+  @@unique([articleAId, articleBId])
+  @@index([articleAId])
+  @@index([articleBId])
+  @@index([scoredAt])
+}
+
+model Article {
+  id                     String        @id @default(cuid())
+  url                    String        @unique
+  title                  String
+  published_at           DateTime?
+  source_id              String
+  story_id               String?
+  story_similarity_score Float?
+  embedding              Json?
+  category               String?
+  is_gold                Boolean       @default(false)
+  gemini_processed       Boolean       @default(false)
+  gemini_processed_at    DateTime?
+  description            String?
+  top_image_url          String?       
+  source                 Source        @relation(fields: [source_id], references: [id])
+  story                  Story?        @relation(fields: [story_id], references: [id])
+  edgesAsA               ArticleEdge[] @relation("EdgeA")
+  edgesAsB               ArticleEdge[] @relation("EdgeB")
+
+  @@index([source_id, published_at])
+  @@index([story_id])
+}
+
+model TrainingPair {
+  id         Int       @id @default(autoincrement())
+  title_a    String
+  title_b    String
+  label      Int
+  category   String?
+  bge_sim    Float?
+  bucket     String?
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
 }
 
 enum DiscoveryMethod {
@@ -13,52 +86,3 @@ enum DiscoveryMethod {
   CRAWL
   GOOGLE_NEWS_RSS
 }
-
-model Source {
-  id                  String           @id @default(cuid())
-  name                String           @unique
-  homepage_url        String
-  discovery_method    DiscoveryMethod
-  discovery_url       String
-  article_url_pattern String
-
-  created_at          DateTime         @default(now())
-  updated_at          DateTime         @updatedAt
-
-  articles            Article[]
-}
-
-model Story {
-  id        String   @id @default(cuid())
-  title     String   // AI-generated
-  summary   String?  // AI-generated
-  angles    Json?    // bias analysis
-  embedding Json?    // 1024-dim embedding (title + lede) for similarity
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  articles Article[]
-}
-
-model Article {
-  id            String    @id @default(cuid())
-  url           String    @unique
-  title         String
-  published_at  DateTime?
-
-  source_id     String
-  source        Source   @relation(fields: [source_id], references: [id])
-
-  story_id               String?
-  story                  Story?   @relation(fields: [story_id], references: [id])
-  story_similarity_score Float?   // cosine similarity when clustered
-  embedding              Json?    // 1024-dim embedding (title + lede) – persisted to avoid re-generation
-  category                String?  // harvester category: Security, Conflict, Lebanon, etc.
-  is_gold                 Boolean  @default(false)
-  gemini_processed        Boolean  @default(false)
-  gemini_processed_at     DateTime?
-
-  @@index([source_id, published_at])
-  @@index([story_id])
-}
-

@@ -149,12 +149,17 @@ export async function parseGoogleNewsRssXml(
 
     const pubDate = item.pubDate ? new Date(item.pubDate).toISOString() : new Date().toISOString();
 
+    // When source would be Google News, use real source from title if present (e.g. "Headline - Ynet" → Ynet)
+    const effectiveSource = isKnownSource
+      ? rawSource
+      : (sourceFromTitle && sourceFromTitle !== 'Unknown' ? sourceFromTitle : (rawSource || 'Google News RSS'));
+
     uniqueItemsMap.set(link, {
       title: headline,
       link: link,
       pubDate: pubDate,
       lede: '',
-      source: isKnownSource ? rawSource : (rawSource || 'Google News RSS'),
+      source: effectiveSource,
     });
   }
 
@@ -185,4 +190,7 @@ export async function fetchGoogleNewsRssOutput(
     batches.push(allArticles.slice(i, i + BATCH_SIZE));
   }
   return batches;
+}
+export function flattenBatches(batches: ArticleOutput[][]): ArticleOutput[] {
+  return batches.flat();
 }

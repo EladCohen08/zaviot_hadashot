@@ -11,7 +11,7 @@
  * Each article: { "title", "link", "pubDate", "lede", "source" }
  */
 import 'dotenv/config';
-import { fetchGoogleNewsRssOutput } from './lib/scrapers/google-news-rss';
+import { fetchGoogleNewsRssOutput } from '../lib/scrapers/google-news-rss';
 
 function parseList(envValue: string | undefined): string[] {
   if (!envValue?.trim()) return [];

@@ -4,7 +4,7 @@
 import 'dotenv/config';
 import pLimit from 'p-limit';
 import ollama from 'ollama';
-import { prisma } from '../../../packages/db/src';
+import { prisma } from '../../../../packages/db/src';
 
 // Upgrade to Qwen 2.5 3B for native Hebrew comprehension
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL ?? 'qwen2.5:3b';

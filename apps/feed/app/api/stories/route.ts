@@ -1,0 +1,95 @@
+import { NextResponse } from 'next/server';
+import { prisma } from '@zaviot/db';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+function isDbUnreachableError(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  const code = (e as { code?: string }).code;
+  const message = String((e as { message?: string }).message ?? '');
+  // Prisma "can't reach database" / connection timeout
+  if (code === 'P1001') return true;
+  // DNS resolution failure (e.g. EAI_AGAIN)
+  if (code === 'EAI_AGAIN' || code === 'ENOTFOUND') return true;
+  if (message.includes("Can't reach database") || message.includes('getaddrinfo')) return true;
+  return false;
+}
+
+export async function GET(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const q = (searchParams.get('q') ?? '').trim();
+
+    const where =
+      q.length > 0
+        ? {
+            OR: [
+              { title: { contains: q, mode: 'insensitive' as const } },
+              {
+                articles: {
+                  some: {
+                    OR: [
+                      { title: { contains: q, mode: 'insensitive' as const } },
+                      {
+                        description: {
+                          contains: q,
+                          mode: 'insensitive' as const,
+                        },
+                      },
+                      {
+                        source: {
+                          name: { contains: q, mode: 'insensitive' as const },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          }
+        : {};
+
+    const stories = await prisma.story.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      include: {
+        articles: {
+          include: {
+            source: true,
+          },
+          orderBy: { published_at: 'desc' },
+        },
+      },
+    });
+
+    // Only return stories that have at least 2 distinct sources (real "Zaviot" perspective).
+    const cleaned = stories
+      .map((story) => ({
+        ...story,
+        articles: story.articles,
+      }))
+      .filter((story) => {
+        const sourceKeys = new Set(
+          story.articles.map((a) => (a.source as { id?: string; name?: string })?.id ?? (a.source as any)?.name ?? '')
+        );
+        return sourceKeys.size >= 2;
+      });
+
+    return NextResponse.json(cleaned);
+  } catch (e) {
+    if (isDbUnreachableError(e)) {
+      // Graceful degradation: return empty list so UI doesn't 500; one short log
+      console.warn('Stories API: database temporarily unreachable');
+      return NextResponse.json([], {
+        headers: { 'X-Stories-Offline': '1' },
+      });
+    }
+    console.error('Stories API error:', e);
+    return NextResponse.json(
+      { error: 'Failed to fetch stories' },
+      { status: 500 }
+    );
+  }
+}

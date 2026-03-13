@@ -4,14 +4,14 @@
  */
 import 'dotenv/config';
 import ollama from 'ollama';
-import { prisma, DiscoveryMethod } from '../../../packages/db/src';
-import { logger } from './lib/logger';
+import { prisma, DiscoveryMethod } from '../../../../packages/db/src';
+import { logger } from '../lib/logger';
 import {
   fetchGoogleNewsRssOutput,
   flattenBatches,
   type DateRange,
-} from './lib/scrapers/google-news-rss';
-import type { ArticleOutput } from './types';
+} from '../lib/scrapers/google-news-rss';
+import type { ArticleOutput } from '../types';
 
 const OLLAMA_TAGS_URL = 'http://127.0.0.1:11434/api/tags';
 const FETCH_DELAY_MS = 1500;
