@@ -1,33 +1,41 @@
 /**
- * Hebrew news summarization via AI server (server uses Ollama internally).
- * Runs after cluster step; picks up stories with no summary, generates 2–3 sentence summary per story.
+ * Hebrew news summarization via Groq.
+ * Runs after cluster step; picks up stories with no summary, generates a short bullet summary per story.
  */
 import 'dotenv/config';
+import Groq from 'groq-sdk';
 import { prisma } from '../../../../../packages/db/src';
 import { logger } from '../logger';
 import {
-  AI_SERVER_URL,
+  GROQ_API_KEY,
+  GROQ_MODEL,
   SUMMARY_MAX_BODY_CHARS,
   SUMMARY_ENABLED,
   SUMMARY_REQUEST_TIMEOUT_MS,
 } from './summarize-config';
 
-const PROMPT_PREFIX = `אתה עוזר לסיכום חדשות. תפקידך לסכם בצורה עובדתית ותמציתית.
+const groq = new Groq({ apiKey: GROQ_API_KEY });
 
-להלן מספר כתבות העוסקות באותו אירוע חדשותי:
+const PROMPT_TEMPLATE = `אתה עורך חדשות אובייקטיבי. תפקידך לסכם אירועים בצורה עובדתית, מדויקת ותמציתית.
 
-`;
+להלן טקסטים ממספר כתבות על אותו אירוע:
+{articles}
 
-const PROMPT_SUFFIX = `
+כתוב סיכום קצר מאוד של 2 עד 4 נקודות בעברית.
 
-כתוב סיכום קצר של 2-3 משפטים בעברית.
-חוקים:
-- עובדות בלבד, ללא דעות או פרשנות
-- גוף שלישי בלבד
-- אל תזכיר שמות של אתרי חדשות או מקורות
-- אם יש מידע סותר בין הכתבות, העדף את המידע המפורט יותר
-- אל תתחיל במילים "הכתבות מתארות" או "לפניך" — פשוט סכם את האירוע ישירות
-`;
+חוקים נוקשים:
+1. עובדות בלבד. ללא דעות, פרשנות או מילות תואר מוגזמות.
+2. כל נקודה חייבת להיות משפט אחד ברור, שלם וסגור.
+3. אל תזכיר שמות של כתבים, מקורות או אתרי חדשות.
+4. אל תשתמש בעיצוב טקסט מכל סוג (ללא כוכביות, ללא הדגשות).
+5. אל תחזור על טקסט הכתבות ואל תצטט פסקאות שלמות; סכם במילים שלך.
+6. היה תמציתי ככל האפשר והשתמש במספר המילים המינימלי הדרוש.
+
+פורמט מחייב - החזר אך ורק את הנקודות, כל נקודה בשורה חדשה נפרדת. התחל כל שורה בתו "•" ולאחריו רווח.
+דוגמה לפורמט הנדרש:
+• משפט ראשון עם עובדה מרכזית.
+• משפט שני עם הקשר נוסף.
+• משפט שלישי אם צריך.`;
 
 const TITLE_DISPLAY_LEN = 40;
 
@@ -36,40 +44,98 @@ type ArticleInput = { title: string; description: string | null };
 function buildArticlesBlock(articles: ArticleInput[]): string {
   return articles
     .map((a: ArticleInput) => {
-      const body = (a.description ?? '').trim().slice(0, SUMMARY_MAX_BODY_CHARS);
+      const raw = (a.description ?? '').trim().slice(0, SUMMARY_MAX_BODY_CHARS);
+      const body = raw === '' ? '[אין תוכן מורחב, הסתמך על הכותרת]' : raw;
       return `כותרת: ${a.title}\nתוכן: ${body}`;
     })
     .join('\n\n');
 }
 
 function buildPrompt(articles: ArticleInput[]): string {
-  return PROMPT_PREFIX + buildArticlesBlock(articles) + PROMPT_SUFFIX;
+  const articlesBlock = buildArticlesBlock(articles);
+  return PROMPT_TEMPLATE.replace('{articles}', articlesBlock);
 }
 
-async function callSummarizeServer(prompt: string): Promise<string> {
-  const base = AI_SERVER_URL.replace(/\/$/, '');
-  const url = `${base}/summarize`;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), SUMMARY_REQUEST_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`AI server ${res.status}: ${text.slice(0, 200)}`);
+/** Parse "try again in 4m46.848s" or "in 30s" from Groq 429 message; return wait ms (capped at 5 min). */
+function parseRetryAfterMs(err: unknown): number | null {
+  const msg =
+    typeof (err as { message?: string })?.message === 'string'
+      ? (err as { message: string }).message
+      : '';
+  const nested = (err as { error?: { message?: string } })?.error?.message;
+  const full = [msg, typeof nested === 'string' ? nested : ''].join(' ');
+  const m = full.match(/try again in (\d+)(?:m|min)(\d*(?:\.\d+)?)?s?|try again in (\d+(?:\.\d+)?)s/i);
+  if (!m) return null;
+  const min = m[1] ? parseInt(m[1], 10) : 0;
+  const sec = (m[2] ? parseFloat(m[2]) : 0) + (m[3] ? parseFloat(m[3]) : 0);
+  const totalSec = min * 60 + sec;
+  const capped = Math.min(Math.ceil(totalSec * 1000), 5 * 60 * 1000);
+  return capped > 0 ? capped : null;
+}
+
+async function callGroq(prompt: string): Promise<string> {
+  if (!GROQ_API_KEY) {
+    throw new Error('GROQ_API_KEY is not set');
+  }
+
+  const timeoutMs = SUMMARY_REQUEST_TIMEOUT_MS;
+  const maxAttempts = 5;
+
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  let attempt = 0;
+  let delayMs = 2000;
+
+  // Simple exponential backoff on 429 responses from Groq.
+  // Other errors still bubble up to the caller.
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    attempt += 1;
+    try {
+      const completionPromise = groq.chat.completions.create({
+        model: GROQ_MODEL,
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.3,
+        max_tokens: 300,
+      });
+
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        setTimeout(
+          () => reject(new Error('Groq summarization timed out')),
+          timeoutMs,
+        );
+      });
+
+      const completion = (await Promise.race([
+        completionPromise,
+        timeoutPromise,
+      ])) as Awaited<typeof completionPromise>;
+
+      return completion.choices[0]?.message?.content?.trim() ?? '';
+    } catch (err: unknown) {
+      const anyErr = err as { status?: number; statusCode?: number; code?: unknown; message?: unknown };
+      const status = anyErr.status ?? anyErr.statusCode;
+      const is429 =
+        status === 429 ||
+        anyErr.code === 429 ||
+        (typeof anyErr.message === 'string' &&
+          anyErr.message.includes('429'));
+
+      if (is429 && attempt < maxAttempts) {
+        const retryMs = parseRetryAfterMs(err);
+        const waitMs = retryMs ?? delayMs;
+        logger.warn(
+          { attempt, waitMs: Math.round(waitMs / 1000), retryFromApi: !!retryMs },
+          '[summarize] Groq 429 rate limit hit, backing off',
+        );
+        await sleep(waitMs);
+        if (!retryMs) delayMs *= 2;
+        continue;
+      }
+
+      throw err;
     }
-    const data = (await res.json()) as { summary?: string; detail?: string };
-    if (data.detail) throw new Error(data.detail);
-    return (data.summary ?? '').trim();
-  } catch (e) {
-    clearTimeout(timeoutId);
-    if (e instanceof Error) throw e;
-    throw new Error(String(e));
   }
 }
 
@@ -80,7 +146,7 @@ async function callSummarizeServer(prompt: string): Promise<string> {
  */
 export async function runSummarizeOnly(): Promise<number> {
   if (!SUMMARY_ENABLED) {
-    console.log('[summarize] Disabled (SUMMARY_ENABLED=false)');
+    console.log('[summarize] Disabled (SUMMARY=off or SUMMARY_ENABLED=false)');
     return 0;
   }
 
@@ -123,11 +189,11 @@ export async function runSummarizeOnly(): Promise<number> {
           description: a.description,
         }))
       );
-      const summary = await callSummarizeServer(prompt);
+      const summary = await callGroq(prompt);
       if (!summary) {
         logger.warn(
           { storyId: story.id, title: story.title },
-          '[summarize] Empty response from AI server, skipping'
+          '[summarize] Empty response from Groq, skipping'
         );
         continue;
       }

@@ -52,7 +52,7 @@ export async function GET(request: Request) {
 
     const stories = await prisma.story.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { lastActivityAt: 'desc' },
       take: 50,
       include: {
         articles: {
@@ -66,13 +66,25 @@ export async function GET(request: Request) {
 
     // Only return stories that have at least 2 distinct sources (real "Zaviot" perspective).
     const cleaned = stories
-      .map((story) => ({
-        ...story,
-        articles: story.articles,
-      }))
+      .map((story) => {
+        // Drop Google News "proxy" articles; we only care about real publishers here.
+        const filteredArticles = story.articles.filter(
+          (a) => (a.source as { name?: string })?.name !== 'Google News'
+        );
+        return {
+          ...story,
+          articles: filteredArticles,
+        };
+      })
       .filter((story) => {
+        // Require at least two distinct real sources after filtering.
         const sourceKeys = new Set(
-          story.articles.map((a) => (a.source as { id?: string; name?: string })?.id ?? (a.source as any)?.name ?? '')
+          story.articles.map(
+            (a) =>
+              (a.source as { id?: string; name?: string })?.id ??
+              (a.source as any)?.name ??
+              ''
+          )
         );
         return sourceKeys.size >= 2;
       });

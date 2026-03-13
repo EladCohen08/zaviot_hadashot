@@ -81,18 +81,24 @@ function isLikelyAdOrNonContentImage(
 }
 
 /**
- * Find the first image inside HTML that looks like article content (not ad/tracker/logo).
- * Prefer images from the main article body. Resolves relative URLs with baseUrl.
+ * Find the best candidate image inside HTML that looks like article content (not ad/tracker/logo).
+ * Prefers the largest image (by width × height when available) from the main article body.
+ * Resolves relative URLs with baseUrl.
  */
 function findFirstContentImageInHtml(html: string, baseUrl: string): string | undefined {
   try {
     const $ = cheerio.load(html);
     const imgs = $('img').toArray();
+
+    let bestUrl: string | undefined;
+    let bestArea = 0;
+
     for (const el of imgs) {
       const src = $(el).attr('src')?.trim();
       if (!src) continue;
       const classAndId = [$(el).attr('class'), $(el).attr('id')].filter(Boolean).join(' ');
       if (isLikelyAdOrNonContentImage(src, classAndId)) continue;
+
       let absolute: string;
       try {
         absolute = new URL(src, baseUrl).href;
@@ -100,8 +106,33 @@ function findFirstContentImageInHtml(html: string, baseUrl: string): string | un
         continue;
       }
       if (!/^https?:\/\//.test(absolute)) continue;
-      return absolute;
+
+      // Estimate size from attributes/styles if available; otherwise treat as small but valid.
+      const widthAttr = $(el).attr('width') ?? $(el).attr('data-width') ?? undefined;
+      const heightAttr = $(el).attr('height') ?? $(el).attr('data-height') ?? undefined;
+
+      let area = 1;
+      const parsedWidth = widthAttr ? parseInt(widthAttr, 10) : NaN;
+      const parsedHeight = heightAttr ? parseInt(heightAttr, 10) : NaN;
+
+      if (!Number.isNaN(parsedWidth) && !Number.isNaN(parsedHeight)) {
+        area = parsedWidth * parsedHeight;
+      } else {
+        const style = $(el).attr('style') ?? '';
+        const widthMatch = style.match(/width:\s*(\d+)px/i);
+        const heightMatch = style.match(/height:\s*(\d+)px/i);
+        if (widthMatch && heightMatch) {
+          area = parseInt(widthMatch[1], 10) * parseInt(heightMatch[1], 10);
+        }
+      }
+
+      if (!bestUrl || area > bestArea) {
+        bestUrl = absolute;
+        bestArea = area;
+      }
     }
+
+    return bestUrl;
   } catch {
     // ignore
   }
@@ -140,7 +171,9 @@ function extractIsraelHayom(html: string, url: string): ExtractedArticle | null 
         url;
       const ogImage =
         $('meta[property="og:image"]').attr('content')?.trim() ||
-        $('meta[property="og:image:secure_url"]').attr('content')?.trim();
+        $('meta[property="og:image:secure_url"]').attr('content')?.trim() ||
+        $('meta[name="twitter:image"]').attr('content')?.trim() ||
+        $('meta[name="twitter:image:src"]').attr('content')?.trim();
       let topImageUrl =
         ogImage && /^https?:\/\//.test(ogImage) ? ogImage : undefined;
       // Fallback: first content-like image inside the article body (skip ads/logos)
@@ -192,6 +225,8 @@ export function extractArticleFromHtml(html: string, url: string): ExtractedArti
     const ogImage =
       doc.querySelector('meta[property="og:image"]')?.getAttribute('content')?.trim() ||
       doc.querySelector('meta[property="og:image:secure_url"]')?.getAttribute('content')?.trim() ||
+      doc.querySelector('meta[name="twitter:image"]')?.getAttribute('content')?.trim() ||
+      doc.querySelector('meta[name="twitter:image:src"]')?.getAttribute('content')?.trim() ||
       undefined;
     let topImageUrl = (article as { image?: string | null }).image ?? ogImage;
     if (topImageUrl && !/^https?:\/\//.test(topImageUrl)) {

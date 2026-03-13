@@ -16,6 +16,7 @@
     "fast-collect": "dotenv -e ../../.env -- ts-node src/fast-collect.ts",
     "refine": "dotenv -e ../../.env -- ts-node src/refine-local.ts",
     "google-news-json": "ts-node src/run-google-news-json.ts",
+    "backfill-images": "dotenv -e ../../.env -- ts-node src/scripts/backfill-images.ts",
     "extract": "ts-node src/scripts/llm-clustering/extractor.ts",
     "inject": "ts-node src/scripts/llm-clustering/injector.ts"
   },
@@ -28,6 +29,7 @@
     "dotenv": "^16.4.5",
     "graphology": "^0.26.0",
     "graphology-communities-louvain": "^2.0.2",
+    "groq-sdk": "^1.1.1",
     "jsdom": "^24.0.0",
     "node-fetch": "^2.6.7",
     "ollama": "^0.6.3",

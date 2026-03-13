@@ -171,6 +171,52 @@ async function fetchOneRss(url: string): Promise<ArticleOutput[]> {
   }
 }
 
+const ENRICH_TIMEOUT_MS = 5000;
+
+async function enrichImageUrl(url: string): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.hostname === 'news.google.com') return null;
+  } catch {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), ENRICH_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': nextUserAgent() },
+    });
+    clearTimeout(timeoutId);
+    if (!res.ok) return null;
+
+    const html = await res.text();
+    const metaTags = html.match(/<meta[^>]+>/gi) ?? [];
+
+    let imageUrl: string | null = null;
+
+    for (const tag of metaTags) {
+      const hasOgImage = /property=["']og:image["']/i.test(tag);
+      const hasTwitterImage = /name=["']twitter:image["']/i.test(tag);
+      if (!hasOgImage && !hasTwitterImage) continue;
+
+      const contentMatch = tag.match(/content=["']([^"']+)["']/i);
+      if (contentMatch && contentMatch[1]) {
+        imageUrl = contentMatch[1];
+        break;
+      }
+    }
+
+    return imageUrl || null;
+  } catch {
+    clearTimeout(timeoutId);
+    return null;
+  }
+}
+
 function isTrashTitle(title: string): boolean {
   return TRASH_TITLE_PATTERNS.some((re) => re.test(title));
 }
@@ -189,55 +235,38 @@ function sourceNameToId(name: string): string {
 }
 
 async function ensureGoogleNewsSource() {
-  return prisma.source.upsert({
-    where: { name: 'Google News' },
-    update: {},
-    create: {
-      id: 'google-news',
-      name: 'Google News',
-      homepage_url: 'https://news.google.com',
-      discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
-      discovery_url: 'https://news.google.com/rss?hl=iw&gl=IL&ceid=IL:iw',
-      article_url_pattern: '^https?://news\\.google\\.com/rss/articles/.+',
-    },
-  });
+  // Deprecated: Google News is now treated purely as a discovery feed.
+  // This function is kept as a no-op placeholder to avoid breaking imports.
+  return {
+    id: 'google-news',
+    name: 'Google News',
+    homepage_url: 'https://news.google.com',
+    discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
+    discovery_url: 'https://news.google.com/rss?hl=iw&gl=IL&ceid=IL:iw',
+    article_url_pattern: '^https?://news\\.google\\.com/rss/articles/.+',
+  };
 }
 
 export async function runLiveCollect(): Promise<number> {
   const startTime = Date.now();
-  const googleNewsSource = await ensureGoogleNewsSource();
   const sourceNameToDbId = new Map<string, string>();
-  sourceNameToDbId.set('Google News', googleNewsSource.id);
 
-  // Load existing title+source from last 24h for URL-agnostic dedup and Direct Override (track id, url, is_direct)
+  // Load existing title+source from last 24h for lightweight deduplication.
+  // Key by normalized title only; when duplicates exist, prefer non-Google News.
   const since24h = new Date(Date.now() - 24 * 3_600_000);
   const existing = await prisma.article.findMany({
     where: { published_at: { gte: since24h } },
-    select: { id: true, title: true, source_id: true, url: true },
+    select: { id: true, title: true, source_id: true, url: true, source: { select: { name: true } } },
   });
-  const existingTitleSource = new Map<
-    string,
-    { id: string; url: string; is_direct: boolean }
-  >();
+  const existingTitleSource = new Map<string, { id: string; url: string; sourceName: string }>();
   for (const a of existing) {
-    const key = `${a.source_id}::${normalizeTitle(a.title ?? '')}`;
-    existingTitleSource.set(key, {
-      id: a.id,
-      url: a.url,
-      is_direct: !a.url.includes('news.google.com'),
-    });
-  }
-  const existingGoogleNewsCount = [...existingTitleSource.values()].filter((v) => v.url.includes('news.google.com')).length;
-  // Lookup key is ONLY normalizeTitle(title)—no source_id. Incoming direct (e.g. Ynet) overrides any Google News row with same normalized title.
-  const existingGoogleNewsByTitle = new Map<
-    string,
-    { id: string; url: string; title: string }
-  >();
-  for (const a of existing) {
-    if (!a.url.includes('news.google.com')) continue;
-    const norm = normalizeTitle(a.title ?? '');
-    if (!norm) continue;
-    existingGoogleNewsByTitle.set(norm, { id: a.id, url: a.url, title: a.title ?? '' });
+    const key = normalizeTitle(a.title ?? '');
+    const sourceName = (a.source as { name?: string } | null)?.name ?? 'Unknown';
+    const existingEntry = existingTitleSource.get(key);
+    const preferThis = !existingEntry || (sourceName !== 'Google News' && existingEntry.sourceName === 'Google News');
+    if (preferThis) {
+      existingTitleSource.set(key, { id: a.id, url: a.url, sourceName });
+    }
   }
 
   const permutation = buildLivePermutation();
@@ -246,14 +275,12 @@ export async function runLiveCollect(): Promise<number> {
 
   const limit = pLimit(CONCURRENCY);
   const seenLinks = new Set<string>(); // normalized URLs
-  const seenTitleSource = new Set<string>();
+  const seenTitleSource = new Map<string, { sourceName: string; articleId: string | null }>();
   let totalFetched = 0;
   let totalInserted = 0;
-  let totalOverrides = 0;
   let totalTrashFiltered = 0;
   let skippedDbDuplicates = 0;
   let useHalfSpeed = false;
-  let overrideDebug = { incomingDirect: 0, lookupFoundExisting: 0, overridePathTaken: 0 };
   const limitHalf = pLimit(5);
 
   const runBatch = async (batch: FetchTask[]) => {
@@ -321,14 +348,30 @@ export async function runLiveCollect(): Promise<number> {
     const newSourceNames = uniqueSourceNames.filter((name) => !sourceNameToDbId.has(name));
 
     if (newSourceNames.length > 0) {
-      const newSources = newSourceNames.map((name) => ({
-        id: sourceNameToId(name),
-        name,
-        homepage_url: `https://unknown.local/${sourceNameToId(name)}`,
-        discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
-        discovery_url: '',
-        article_url_pattern: '.*',
-      }));
+      const sourceHomepages = new Map<string, string>();
+      for (const a of flat) {
+        const name = normalizeSourceName(a.source);
+        if (sourceHomepages.has(name)) continue;
+        try {
+          const u = new URL(a.link);
+          sourceHomepages.set(name, u.origin);
+        } catch {
+          // ignore malformed URLs
+        }
+      }
+
+      const newSources = newSourceNames.map((name) => {
+        const id = sourceNameToId(name);
+        const homepage: string | null = sourceHomepages.get(name) ?? null;
+        return {
+          id,
+          name,
+          homepage_url: homepage,
+          discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
+          discovery_url: '',
+          article_url_pattern: '.*',
+        };
+      });
       await prisma.source.createMany({ data: newSources, skipDuplicates: true });
       const insertedSources = await prisma.source.findMany({
         where: { name: { in: newSourceNames } },
@@ -339,17 +382,23 @@ export async function runLiveCollect(): Promise<number> {
       }
     }
 
-    // In-memory dedup: same normalized title + same source = keep only one (RSS often serves same article with different URLs)
-    const uniqueBatch: typeof flat = [];
-    const seenKeys = new Set<string>();
+    // In-memory dedup by normalized title; prefer direct source over Google News (override ghost duplicates).
+    const uniqueByTitle = new Map<string, (typeof flat)[number]>();
     for (const article of flat) {
+      const normTitle = normalizeTitle(article.title);
       const sourceName = normalizeSourceName(article.source);
-      const dedupKey = `${normalizeTitle(article.title)}|||${sourceName}`;
-      if (!seenKeys.has(dedupKey)) {
-        seenKeys.add(dedupKey);
-        uniqueBatch.push(article);
+      const existing = uniqueByTitle.get(normTitle);
+      const isDirect = sourceName !== 'Google News';
+      if (!existing) {
+        uniqueByTitle.set(normTitle, article);
+      } else {
+        const existingSource = normalizeSourceName(existing.source);
+        if (existingSource === 'Google News' && isDirect) {
+          uniqueByTitle.set(normTitle, article);
+        }
       }
     }
+    const uniqueBatch = [...uniqueByTitle.values()];
 
     let trashFiltered = 0;
     const toUpsert: Array<{
@@ -360,15 +409,9 @@ export async function runLiveCollect(): Promise<number> {
       published_at: Date | null;
       source_id: string;
       category: string;
-    }> = [];
-    const toOverride: Array<{
-      existingId: string;
-      source_id: string;
-      url: string;
-      title: string;
-      description: string | null;
-      top_image_url: string | null;
-      published_at: Date | null;
+      normTitle: string;
+      sourceName: string;
+      replaceExistingId?: string;
     }> = [];
 
     for (const a of uniqueBatch) {
@@ -379,57 +422,73 @@ export async function runLiveCollect(): Promise<number> {
         trashFiltered += 1;
         continue;
       }
-      const normalizedName = normalizeSourceName(a.source);
-      const sourceId = sourceNameToDbId.get(normalizedName) ?? googleNewsSource.id;
-      const titleSourceKey = `${sourceId}::${normalizeTitle(a.title)}`;
-      if (seenTitleSource.has(titleSourceKey)) continue;
-      const incomingIsDirect = !a.link.includes('news.google.com');
-      if (incomingIsDirect) overrideDebug.incomingDirect += 1;
-      const existing = existingTitleSource.get(titleSourceKey);
-      if (existing) {
-        overrideDebug.lookupFoundExisting += 1;
-        const existingIsGoogle = existing.url.includes('news.google.com');
-        if (incomingIsDirect && existingIsGoogle) {
-          overrideDebug.overridePathTaken += 1;
-          toOverride.push({
-            existingId: existing.id,
-            source_id: sourceId,
-            url: normUrl,
-            title: a.title,
-            description: (a as { description?: string }).description ?? null,
-            top_image_url: (a as { imageUrl?: string }).imageUrl ?? null,
-            published_at: a.pubDate ? new Date(a.pubDate) : null,
-          });
-          seenTitleSource.add(titleSourceKey);
-        } else {
+      const sourceName = normalizeSourceName(a.source);
+      const sourceId = sourceNameToDbId.get(sourceName);
+      if (!sourceId) continue;
+      const normTitle = normalizeTitle(a.title);
+      const existingFromDb = existingTitleSource.get(normTitle);
+      const existingFromRun = seenTitleSource.get(normTitle);
+
+      if (existingFromDb) {
+        if (existingFromDb.sourceName !== 'Google News') {
           skippedDbDuplicates += 1;
+          continue;
         }
-        continue;
-      }
-      if (incomingIsDirect) {
-        const lookupKey = normalizeTitle(a.title);
-        const googleByTitle = existingGoogleNewsByTitle.get(lookupKey);
-        if (googleByTitle) {
-          overrideDebug.overridePathTaken += 1;
-          toOverride.push({
-            existingId: googleByTitle.id,
-            source_id: sourceId,
+        if (sourceName !== 'Google News') {
+          toUpsert.push({
             url: normUrl,
             title: a.title,
             description: (a as { description?: string }).description ?? null,
             top_image_url: (a as { imageUrl?: string }).imageUrl ?? null,
             published_at: a.pubDate ? new Date(a.pubDate) : null,
-          });
-          seenTitleSource.add(titleSourceKey);
-          existingTitleSource.set(titleSourceKey, {
-            id: googleByTitle.id,
-            url: normUrl,
-            is_direct: true,
+            source_id: sourceId,
+            category: (a as { category?: string }).category ?? 'General',
+            normTitle,
+            sourceName,
+            replaceExistingId: existingFromDb.id,
           });
           continue;
         }
       }
-      seenTitleSource.add(titleSourceKey);
+      if (existingFromRun) {
+        if (existingFromRun.sourceName !== 'Google News') {
+          skippedDbDuplicates += 1;
+          continue;
+        }
+        if (sourceName !== 'Google News') {
+          if (existingFromRun.articleId) {
+            toUpsert.push({
+              url: normUrl,
+              title: a.title,
+              description: (a as { description?: string }).description ?? null,
+              top_image_url: (a as { imageUrl?: string }).imageUrl ?? null,
+              published_at: a.pubDate ? new Date(a.pubDate) : null,
+              source_id: sourceId,
+              category: (a as { category?: string }).category ?? 'General',
+              normTitle,
+              sourceName,
+              replaceExistingId: existingFromRun.articleId,
+            });
+          } else {
+            const idx = toUpsert.findIndex((x) => x.normTitle === normTitle && !x.replaceExistingId);
+            if (idx !== -1) toUpsert.splice(idx, 1);
+            seenTitleSource.set(normTitle, { sourceName, articleId: null });
+            toUpsert.push({
+              url: normUrl,
+              title: a.title,
+              description: (a as { description?: string }).description ?? null,
+              top_image_url: (a as { imageUrl?: string }).imageUrl ?? null,
+              published_at: a.pubDate ? new Date(a.pubDate) : null,
+              source_id: sourceId,
+              category: (a as { category?: string }).category ?? 'General',
+              normTitle,
+              sourceName,
+            });
+          }
+          continue;
+        }
+      }
+      seenTitleSource.set(normTitle, { sourceName, articleId: null });
       toUpsert.push({
         url: normUrl,
         title: a.title,
@@ -438,6 +497,8 @@ export async function runLiveCollect(): Promise<number> {
         published_at: a.pubDate ? new Date(a.pubDate) : null,
         source_id: sourceId,
         category: (a as { category?: string }).category ?? 'General',
+        normTitle,
+        sourceName,
       });
     }
 
@@ -447,57 +508,72 @@ export async function runLiveCollect(): Promise<number> {
     }
 
     if (toUpsert.length > 0) {
+      const needsEnrichment = toUpsert.filter((art) => !art.top_image_url);
+      if (needsEnrichment.length > 0) {
+        const maxWorkers = Math.min(10, needsEnrichment.length);
+        let idx = 0;
+
+        const worker = async () => {
+          while (idx < needsEnrichment.length) {
+            const current = idx;
+            idx += 1;
+            const art = needsEnrichment[current];
+            if (!art) break;
+            try {
+              const enriched = await enrichImageUrl(art.url);
+              if (enriched) {
+                art.top_image_url = enriched;
+              }
+            } catch {
+              // ignore enrichment failures
+            }
+          }
+        };
+
+        await Promise.all(
+          Array.from({ length: maxWorkers }, () => worker())
+        );
+      }
+
       for (const art of toUpsert) {
-        const key = `${art.source_id}::${normalizeTitle(art.title)}`;
-        if (existingTitleSource.has(key)) {
-          skippedDbDuplicates += 1;
-          continue;
+        let result: { id: string; url: string };
+        if (art.replaceExistingId) {
+          result = await prisma.article.update({
+            where: { id: art.replaceExistingId },
+            data: {
+              url: art.url,
+              title: art.title,
+              description: art.description,
+              published_at: art.published_at,
+              source_id: art.source_id,
+              category: art.category,
+              top_image_url: art.top_image_url,
+            },
+          });
+        } else {
+          result = await prisma.article.upsert({
+            where: { url: art.url },
+            update: {
+              title: art.title,
+              published_at: art.published_at,
+              description: art.description,
+              top_image_url: art.top_image_url,
+            },
+            create: {
+              url: art.url,
+              title: art.title,
+              description: art.description,
+              published_at: art.published_at,
+              source_id: art.source_id,
+              category: art.category,
+              top_image_url: art.top_image_url,
+            },
+          });
         }
-        const created = await prisma.article.upsert({
-          where: { url: art.url },
-          update: {
-            title: art.title,
-            published_at: art.published_at,
-            description: art.description,
-            top_image_url: art.top_image_url,
-          },
-          create: {
-            url: art.url,
-            title: art.title,
-            description: art.description,
-            published_at: art.published_at,
-            source_id: art.source_id,
-            category: art.category,
-            top_image_url: art.top_image_url,
-          },
-        });
-        existingTitleSource.set(key, {
-          id: created.id,
-          url: created.url,
-          is_direct: !created.url.includes('news.google.com'),
-        });
+        seenTitleSource.set(art.normTitle, { sourceName: art.sourceName, articleId: result.id });
+        existingTitleSource.set(art.normTitle, { id: result.id, url: result.url, sourceName: art.sourceName });
         totalInserted += 1;
       }
-    }
-
-    for (const override of toOverride) {
-      await prisma.article.update({
-        where: { id: override.existingId },
-        data: {
-          url: override.url,
-          title: override.title,
-          description: override.description,
-          top_image_url: override.top_image_url,
-          published_at: override.published_at,
-        },
-      });
-      const key = `${override.source_id}::${normalizeTitle(override.title)}`;
-      existingTitleSource.set(key, {
-        id: override.existingId,
-        url: override.url,
-        is_direct: true,
-      });
-      totalOverrides += 1;
     }
   }
 
@@ -505,17 +581,9 @@ export async function runLiveCollect(): Promise<number> {
   const uniqueNew = seenLinks.size;
   const duration = ((Date.now() - startTime) / 1000).toFixed(1);
   console.log(`[live-collect] Fetched ${totalFetched} articles, ${uniqueNew} new, ${totalTrashFiltered} trash filtered`);
-  console.log(`[live-collect] Done in ${duration}s | inserted: ${totalInserted}, overrides (Google→Direct): ${totalOverrides}`);
+  console.log(`[live-collect] Done in ${duration}s | inserted: ${totalInserted}`);
   if (skippedDbDuplicates > 0) {
     console.log(`[live-collect] Skipped ${skippedDbDuplicates} title+source duplicates`);
-  }
-  if (existingGoogleNewsCount > 0 || overrideDebug.incomingDirect > 0) {
-    console.log(
-      `[live-collect] Override debug: ${existingGoogleNewsCount} existing Google News (candidates), ${overrideDebug.incomingDirect} incoming direct (lookups); ${overrideDebug.lookupFoundExisting} lookups found existing row; ${overrideDebug.overridePathTaken} override path taken. ` +
-        (totalOverrides === 0 && existingGoogleNewsCount > 0 && overrideDebug.incomingDirect > 0
-          ? "Reason 0 overrides: lookup key is source_id::normalizeTitle(title)—incoming direct has different source_id than Google News so we never match."
-          : '')
-    );
   }
 
   return totalInserted;

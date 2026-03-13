@@ -11,6 +11,7 @@
   "dependencies": {
     "@next/swc-linux-x64-gnu": "^14.2.33",
     "@zaviot/db": "file:../../packages/db",
+    "date-fns": "^4.1.0",
     "next": "^14.2.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"

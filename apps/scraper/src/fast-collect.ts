@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import pLimit from 'p-limit';
-import { prisma, DiscoveryMethod } from '../../../packages/db/src';
+import { prisma, DiscoveryMethod, type Prisma } from '../../../packages/db/src';
 import {
   buildGoogleNewsRssUrls,
   parseGoogleNewsRssXml,
@@ -151,26 +151,9 @@ function sourceNameToId(name: string): string {
   return slug ? `source-${slug}` : 'source-unknown';
 }
 
-async function ensureGoogleNewsSource() {
-  return prisma.source.upsert({
-    where: { name: 'Google News' },
-    update: {},
-    create: {
-      id: 'google-news',
-      name: 'Google News',
-      homepage_url: 'https://news.google.com',
-      discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
-      discovery_url: 'https://news.google.com/rss?hl=iw&gl=IL&ceid=IL:iw',
-      article_url_pattern: '^https?://news\\.google\\.com/rss/articles/.+',
-    },
-  });
-}
-
 async function main(): Promise<void> {
   const startTime = Date.now();
-  const googleNewsSource = await ensureGoogleNewsSource();
   const sourceNameToDbId = new Map<string, string>();
-  sourceNameToDbId.set('Google News', googleNewsSource.id);
 
   const permutation = buildPermutationList();
   console.log(`[COLLECTOR] Starting — ${permutation.length} total requests queued`);
@@ -251,6 +234,19 @@ async function main(): Promise<void> {
       const results = await Promise.all(tasks);
       const flat = results.flat();
 
+      // Derive a representative homepage URL per source from article links.
+      const sourceHomepages = new Map<string, string>();
+      for (const a of flat) {
+        const name = normalizeSourceName(a.source);
+        if (sourceHomepages.has(name)) continue;
+        try {
+          const u = new URL(a.link);
+          sourceHomepages.set(name, u.origin);
+        } catch {
+          // ignore malformed URLs
+        }
+      }
+
       // BULK SOURCE PROCESSING
       const uniqueSourceNames = [...new Set(flat.map((a) => normalizeSourceName(a.source)))];
       const newSourceNames = uniqueSourceNames.filter((name) => !sourceNameToDbId.has(name));
@@ -258,17 +254,21 @@ async function main(): Promise<void> {
       if (newSourceNames.length > 0) {
         const newSources = newSourceNames.map((name) => {
           const id = sourceNameToId(name);
+          const homepage: string | null = sourceHomepages.get(name) ?? null;
           return {
             id,
             name,
-            homepage_url: `https://unknown.local/${id}`,
-            discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS, // FIXED TS1355 here
+            homepage_url: homepage,
+            discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
             discovery_url: '',
             article_url_pattern: '.*',
           };
         });
 
-        await prisma.source.createMany({ data: newSources, skipDuplicates: true });
+        await prisma.source.createMany({
+          data: newSources as Prisma.SourceCreateManyInput[],
+          skipDuplicates: true,
+        });
         
         const insertedSources = await prisma.source.findMany({
           where: { name: { in: newSourceNames } },
@@ -294,7 +294,11 @@ async function main(): Promise<void> {
         globalSeenSet.add(normUrl);
 
         const normalizedName = normalizeSourceName(a.source);
-        const sourceId = sourceNameToDbId.get(normalizedName) || googleNewsSource.id;
+        const sourceId = sourceNameToDbId.get(normalizedName);
+        if (!sourceId) {
+          // Safety: if we somehow didn't create a Source row, skip instead of falling back to Google News.
+          return;
+        }
 
         toInsert.push({
           url: normUrl,

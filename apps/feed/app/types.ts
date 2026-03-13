@@ -21,5 +21,7 @@ export type Story = {
   summary: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Last activity on the story cluster (used for "last updated" in UI). */
+  lastActivityAt?: string;
   articles: Article[];
 };

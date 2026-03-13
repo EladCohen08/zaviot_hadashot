@@ -4,7 +4,7 @@
  */
 import 'dotenv/config';
 import ollama from 'ollama';
-import { prisma, DiscoveryMethod } from '../../../../packages/db/src';
+import { prisma, DiscoveryMethod, type Prisma } from '../../../../packages/db/src';
 import { logger } from '../lib/logger';
 import {
   fetchGoogleNewsRssOutput,
@@ -111,19 +111,17 @@ function getDateWindows(): DateRange[] {
   ];
 }
 
-async function ensureGoogleNewsSource() {
-  return prisma.source.upsert({
-    where: { name: 'Google News' },
-    update: {},
-    create: {
-      id: 'google-news',
-      name: 'Google News',
-      homepage_url: 'https://news.google.com',
-      discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
-      discovery_url: 'https://news.google.com/rss?hl=iw&gl=IL&ceid=IL:iw',
-      article_url_pattern: '^https?://news\\.google\\.com/rss/articles/.+',
-    },
-  });
+function normalizeSourceName(raw?: string): string {
+  return (raw || 'Unknown').trim() || 'Unknown';
+}
+
+function sourceNameToId(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9\u0590-\u05ff\-]/g, '');
+  return slug ? `source-${slug}` : 'source-unknown';
 }
 
 async function checkOllamaHealth(): Promise<void> {
@@ -204,11 +202,9 @@ async function classifyBatch(batch: Array<{ id: string; text: string }>): Promis
 async function main(): Promise<void> {
   const start = Date.now();
 
-  const [googleNewsSource] = await Promise.all([
-    ensureGoogleNewsSource(),
-    checkOllamaHealth(),
-  ]);
-  const sourceId = googleNewsSource.id;
+  await checkOllamaHealth();
+
+  const sourceNameToDbId = new Map<string, string>();
 
   // Phase 1: Global state
   const topicCounts = await loadTopicCounts();
@@ -298,13 +294,71 @@ async function main(): Promise<void> {
         validToInsert.push({ article, category });
       }
 
-      const data = validToInsert.map(({ article, category }) => ({
-        url: article.link,
-        title: article.title,
-        published_at: article.pubDate ? new Date(article.pubDate) : null,
-        source_id: sourceId,
-        category,
-      }));
+      // Ensure Source rows exist for any new publishers in this batch.
+      const uniqueSourceNames = [
+        ...new Set(
+          validToInsert.map(({ article }) => normalizeSourceName(article.source))
+        ),
+      ];
+      const newSourceNames = uniqueSourceNames.filter(
+        (name) => !sourceNameToDbId.has(name)
+      );
+
+      if (newSourceNames.length > 0) {
+        const sourceHomepages = new Map<string, string>();
+        for (const { article } of validToInsert) {
+          const name = normalizeSourceName(article.source);
+          if (sourceHomepages.has(name)) continue;
+          try {
+            const u = new URL(article.link);
+            sourceHomepages.set(name, u.origin);
+          } catch {
+            // ignore
+          }
+        }
+
+        const newSources = newSourceNames.map((name) => {
+          const id = sourceNameToId(name);
+          const homepage: string | null = sourceHomepages.get(name) ?? null;
+          return {
+            id,
+            name,
+            homepage_url: homepage,
+            discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
+            discovery_url: '',
+            article_url_pattern: '.*',
+          };
+        });
+
+        await prisma.source.createMany({
+          data: newSources as Prisma.SourceCreateManyInput[],
+          skipDuplicates: true,
+        });
+
+        const insertedSources = await prisma.source.findMany({
+          where: { name: { in: newSourceNames } },
+          select: { id: true, name: true },
+        });
+
+        for (const s of insertedSources) {
+          sourceNameToDbId.set(s.name, s.id);
+        }
+      }
+
+      const data = validToInsert.map(({ article, category }) => {
+        const name = normalizeSourceName(article.source);
+        const sourceId = sourceNameToDbId.get(name);
+        if (!sourceId) {
+          throw new Error(`Missing Source row for ${name}`);
+        }
+        return {
+          url: article.link,
+          title: article.title,
+          published_at: article.pubDate ? new Date(article.pubDate) : null,
+          source_id: sourceId,
+          category,
+        };
+      });
 
       let inserted = 0;
       if (data.length > 0) {

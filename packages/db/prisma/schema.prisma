@@ -9,7 +9,7 @@ datasource db {
 model Source {
   id                  String          @id @default(cuid())
   name                String          @unique
-  homepage_url        String
+  homepage_url        String?
   discovery_method    DiscoveryMethod
   discovery_url       String
   article_url_pattern String

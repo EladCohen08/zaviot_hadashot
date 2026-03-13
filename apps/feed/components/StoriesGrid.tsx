@@ -52,13 +52,11 @@ export function StoriesGrid({ query }: Props) {
       )}
 
       {loading && (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div
-              key={i}
-              className="h-80 animate-pulse rounded-2xl bg-surface-200"
-              aria-hidden
-            />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-12 p-4 sm:p-6 max-w-6xl mx-auto">
+          <div className="h-72 sm:h-80 animate-pulse rounded-2xl bg-white/5 md:col-span-2" aria-hidden />
+          <div className="h-72 sm:h-80 animate-pulse rounded-2xl bg-white/5" aria-hidden />
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-72 sm:h-80 animate-pulse rounded-2xl bg-white/5" aria-hidden />
           ))}
         </div>
       )}
@@ -75,9 +73,9 @@ export function StoriesGrid({ query }: Props) {
       )}
 
       {!loading && stories.length > 0 && (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {stories.map((story) => (
-            <StoryCard key={story.id} story={story} />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-12 p-4 sm:p-6 max-w-6xl mx-auto">
+          {stories.map((story, index) => (
+            <StoryCard key={story.id} story={story} featured={index === 0} />
           ))}
         </div>
       )}

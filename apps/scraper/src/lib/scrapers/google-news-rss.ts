@@ -1,4 +1,5 @@
 import Parser from 'rss-parser';
+import pLimit from 'p-limit';
 import { logger } from '../logger';
 import type { ArticleOutput } from '../../types';
 import { ALLOWED_HEBREW_SOURCES } from './url-rules';
@@ -7,6 +8,8 @@ const BASE_RSS = 'https://news.google.com/rss';
 const DEFAULT_FEED_URL = `${BASE_RSS}?hl=iw&gl=IL&ceid=IL:iw`;
 const SEARCH_RSS = `${BASE_RSS}/search`;
 const REQUEST_TIMEOUT_MS = 15_000;
+const UNFURL_TIMEOUT_MS = 5_000;
+const UNFURL_CONCURRENCY = 8;
 const RSS_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const BATCH_SIZE = 50;
@@ -112,6 +115,60 @@ function normalizeTitleForDedup(title: string): string {
   return title.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+async function unfurlGoogleNewsLinks(
+  items: GoogleNewsItem[]
+): Promise<Map<string, string>> {
+  const limit = pLimit(UNFURL_CONCURRENCY);
+  const tasks: Array<Promise<{ original: string; final: string } | null>> = [];
+
+  for (const item of items) {
+    const link =
+      item.link ??
+      (typeof item.guid === 'string'
+        ? item.guid
+        : (item.guid as any)?.value ?? '');
+    if (!link || !link.includes('news.google.com')) continue;
+
+    tasks.push(
+      limit(async () => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(
+          () => controller.abort(),
+          UNFURL_TIMEOUT_MS
+        );
+        try {
+          const res = await fetch(link, {
+            signal: controller.signal,
+          });
+          clearTimeout(timeoutId);
+          const finalUrl = res.url || link;
+          return { original: link, final: finalUrl };
+        } catch (err) {
+          clearTimeout(timeoutId);
+          logger.warn(
+            { err, link },
+            'Failed to unfurl Google News link, keeping original'
+          );
+          return { original: link, final: link };
+        }
+      })
+    );
+  }
+
+  const map = new Map<string, string>();
+  if (tasks.length === 0) return map;
+
+  const results = await Promise.all(tasks);
+  for (const res of results) {
+    if (!res) continue;
+    // Only set if we actually got a different URL or it is the first time
+    if (!map.has(res.original)) {
+      map.set(res.original, res.final);
+    }
+  }
+  return map;
+}
+
 export async function parseGoogleNewsRssXml(
   xml: string
 ): Promise<ArticleOutput[]> {
@@ -125,11 +182,21 @@ export async function parseGoogleNewsRssXml(
     return [];
   }
 
+  const items: GoogleNewsItem[] = (feed.items ?? []) as GoogleNewsItem[];
+  const unfurled = await unfurlGoogleNewsLinks(items);
+
   const uniqueItemsMap = new Map<string, ArticleOutput>();
   const seenTitles = new Set<string>();
 
-  for (const item of feed.items ?? []) {
-    const link = item.link ?? (typeof item.guid === 'string' ? item.guid : (item.guid as any)?.value ?? '');
+  for (const item of items) {
+    let link =
+      item.link ??
+      (typeof item.guid === 'string'
+        ? item.guid
+        : (item.guid as any)?.value ?? '');
+    if (link && unfurled.has(link)) {
+      link = unfurled.get(link) ?? link;
+    }
     if (!link || uniqueItemsMap.has(link)) continue;
 
     const titleStr = item.title ?? '';

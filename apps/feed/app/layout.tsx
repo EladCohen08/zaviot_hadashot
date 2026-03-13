@@ -15,7 +15,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="he" dir="rtl">
-      <body className="min-h-screen font-sans">{children}</body>
+      <body className="min-h-screen text-gray-100 font-sans dir-rtl bg-gradient-to-b from-[#1a1a1c] via-[#121214] to-[#0a0a0c]">
+        {children}
+      </body>
     </html>
   );
 }

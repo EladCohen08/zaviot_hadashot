@@ -9,23 +9,17 @@ import { twoStageScore } from './two-stage';
 import { applyHeuristics } from './heuristics';
 import {
   ARTICLE_LOOKBACK_HOURS,
+  BASE_THRESHOLD,
   BGE_CANDIDATE_THRESHOLD,
   BGE_TIME_DECAY_FACTOR,
   CANDIDATE_MAX_HOURS_APART,
-  EDGE_THRESHOLD,
-  EXPANSION_BATCH,
-  HOPELESS_THRESHOLD,
   LOUVAIN_RESOLUTION,
-  MAX_CANDIDATES_TOTAL,
   MAX_COMMUNITY_SIZE,
   NEAR_DUP_TITLE_JACCARD,
-  PASS1_CANDIDATES,
-  SATISFIED_EDGES,
   STORY_CENTROID_REUSE,
   STORY_LOOKBACK_HOURS,
+  TOP_K,
 } from './cluster-config';
-
-export { EDGE_THRESHOLD as EDGE_WEIGHT_THRESHOLD } from './cluster-config';
 
 /** Single canonical key for edge map and cache lookups. Deterministic by DB ids so cache is stable across runs. */
 const edgeKey = (a: string, b: string) => [a, b].sort().join('_');
@@ -186,7 +180,7 @@ export async function runGraphClustering(): Promise<void> {
     {
       ARTICLE_LOOKBACK_HOURS,
       STORY_LOOKBACK_HOURS,
-      EDGE_THRESHOLD,
+      BASE_THRESHOLD,
       NEAR_DUP_TITLE_JACCARD,
     },
     'Graph clustering: starting'
@@ -374,37 +368,60 @@ export async function runGraphClustering(): Promise<void> {
 
   const pairKeyFromIdx = (i: number, j: number) => `${Math.min(i, j)}-${Math.max(i, j)}`;
 
-  // Article node indices only (for per-article state and waiting lists)
+  // Article node indices only (for per-article candidate generation)
   const articleIndices = nodes
     .map((n, idx) => (n.type === 'article' ? idx : -1))
     .filter((idx) => idx >= 0);
 
-  // Pre-computation: per-article waiting list (rankingScore desc, capped at MAX_CANDIDATES_TOTAL)
-  const waitingList = new Map<number, Array<{ j: number; bgeSim: number }>>();
+  // Static TOP_K candidate generation per article
+  type CandidatePair = { i: number; j: number; bgeSim: number; score?: number };
+  const candidatePairs: CandidatePair[] = [];
+  const pairsToScore: CandidatePair[] = [];
+  const seenPairs = new Set<string>();
+
   for (const i of articleIndices) {
+    const nodeA = nodes[i];
     const neighbors: Array<{ j: number; bgeSim: number; rankingScore: number }> = [];
+
     for (let j = 0; j < nodes.length; j++) {
       if (i === j) continue;
-      const hoursApart = Math.abs(nodes[i].createdAt.getTime() - nodes[j].createdAt.getTime()) / 3_600_000;
+      const nodeB = nodes[j];
+      const hoursApart = Math.abs(nodeA.createdAt.getTime() - nodeB.createdAt.getTime()) / 3_600_000;
       if (hoursApart > CANDIDATE_MAX_HOURS_APART) continue;
-      const bgeSim = cosineSimilarityTyped(nodes[i].embedding, nodes[j].embedding);
+
+      const bgeSim = cosineSimilarityTyped(nodeA.embedding, nodeB.embedding);
       allBgeScores.push(bgeSim);
       if (bgeSim < BGE_CANDIDATE_THRESHOLD) continue;
+
       const rankingScore = bgeSim - hoursApart * BGE_TIME_DECAY_FACTOR;
       neighbors.push({ j, bgeSim, rankingScore });
     }
-    neighbors.sort((a, b) => b.rankingScore - a.rankingScore);
-    waitingList.set(i, neighbors.slice(0, MAX_CANDIDATES_TOTAL).map(({ j, bgeSim }) => ({ j, bgeSim })));
-  }
-  process.stdout.write(`\r[cluster] Pre-computed waiting lists for ${articleIndices.length} articles\n`);
 
-  // Partner index: for article j, position of neighbor i in j's waiting list (for advancing nextIndex when consuming (i,j))
-  const partnerIndex = new Map<number, Map<number, number>>();
-  for (const j of articleIndices) {
-    const list = waitingList.get(j)!;
-    const map = new Map<number, number>();
-    for (let p = 0; p < list.length; p++) map.set(list[p].j, p);
-    partnerIndex.set(j, map);
+    neighbors.sort((a, b) => b.rankingScore - a.rankingScore);
+    const topNeighbors = neighbors.slice(0, TOP_K);
+
+    for (const { j, bgeSim } of topNeighbors) {
+      const pk = pairKeyFromIdx(i, j);
+      if (seenPairs.has(pk)) continue;
+      seenPairs.add(pk);
+
+      const nodeB = nodes[j];
+      let score: number | undefined;
+
+      // Skip pairs already in DB cache (article-article only)
+      if (nodeA.type === 'article' && nodeB.type === 'article') {
+        const cached = edgeMap.get(edgeKey(nodeA.dbId, nodeB.dbId));
+        if (cached !== undefined) {
+          score = cached;
+        }
+      }
+
+      const pair: CandidatePair = { i, j, bgeSim, score };
+      candidatePairs.push(pair);
+      if (score === undefined) {
+        pairsToScore.push(pair);
+      }
+    }
   }
 
   // BGE distribution BEFORE any filtering (all pairs within time window)
@@ -413,90 +430,17 @@ export async function runGraphClustering(): Promise<void> {
     console.log(`  ${label}: ${count} pairs`);
   }
 
-  // All pairs we consider (queued or cached), with score filled in as we go
-  const allPairsMap = new Map<string, { i: number; j: number; bgeSim: number; score?: number }>();
-  const queue: Array<{ pairKey: string; i: number; j: number; bgeSim: number }> = [];
-  const queuedOrScored = new Set<string>();
-  const nextIndex = new Map<number, number>();
-  const edgesFound = new Map<number, number>();
-  const done = new Set<number>();
-  const expandedArticles = new Set<number>();
-  const hitCeilingArticles = new Set<number>();
-  const hopelessExitArticles = new Set<number>();
-  const maxScorePerArticle = new Map<number, number>();
-  const scoredCountPerArticle = new Map<number, number>();
-  for (const i of articleIndices) {
-    nextIndex.set(i, 0);
-    edgesFound.set(i, 0);
-    maxScorePerArticle.set(i, 0);
-    scoredCountPerArticle.set(i, 0);
-  }
-
-  function pullCandidates(fromArticle: number, count: number): void {
-    const list = waitingList.get(fromArticle)!;
-    for (let c = 0; c < count; c++) {
-      const pos = nextIndex.get(fromArticle) ?? 0;
-      if (pos >= list.length) break;
-      const entry = list[pos];
-      if (entry === undefined) break;
-      const { j, bgeSim } = entry;
-      const pk = pairKeyFromIdx(fromArticle, j);
-      const nodeA = nodes[fromArticle];
-      const nodeB = nodes[j];
-      const cached =
-        nodeA.type === 'article' && nodeB.type === 'article'
-          ? edgeMap.get(edgeKey(nodeA.dbId, nodeB.dbId))
-          : undefined;
-      const mi = Math.min(fromArticle, j);
-      const mj = Math.max(fromArticle, j);
-      if (cached !== undefined) {
-        allPairsMap.set(pk, { i: mi, j: mj, bgeSim, score: cached });
-        if (cached >= EDGE_THRESHOLD) {
-          edgesFound.set(fromArticle, (edgesFound.get(fromArticle) ?? 0) + 1);
-          edgesFound.set(j, (edgesFound.get(j) ?? 0) + 1);
-        }
-        if (articleIndices.includes(fromArticle)) {
-          const cur = maxScorePerArticle.get(fromArticle) ?? 0;
-          maxScorePerArticle.set(fromArticle, Math.max(cur, cached));
-        }
-        if (articleIndices.includes(j)) {
-          const cur = maxScorePerArticle.get(j) ?? 0;
-          maxScorePerArticle.set(j, Math.max(cur, cached));
-        }
-        scoredCountPerArticle.set(fromArticle, (scoredCountPerArticle.get(fromArticle) ?? 0) + 1);
-        if (articleIndices.includes(j)) {
-          scoredCountPerArticle.set(j, (scoredCountPerArticle.get(j) ?? 0) + 1);
-          const pInJ = partnerIndex.get(j)!.get(fromArticle)!;
-          nextIndex.set(j, Math.max(nextIndex.get(j) ?? 0, pInJ + 1));
-        }
-        nextIndex.set(fromArticle, pos + 1);
-      } else {
-        if (!queuedOrScored.has(pk)) {
-          queuedOrScored.add(pk);
-          queue.push({ pairKey: pk, i: mi, j: mj, bgeSim });
-          allPairsMap.set(pk, { i: mi, j: mj, bgeSim });
-        }
-        nextIndex.set(fromArticle, pos + 1);
-        if (articleIndices.includes(j)) {
-          const pInJ = partnerIndex.get(j)!.get(fromArticle)!;
-          nextIndex.set(j, Math.max(nextIndex.get(j) ?? 0, pInJ + 1));
-        }
-      }
-    }
-  }
-
-  // Seed: first PASS1_CANDIDATES from each article's waiting list
-  for (const i of articleIndices) {
-    pullCandidates(i, PASS1_CANDIDATES);
-  }
-  console.log(`[cluster] After BGE threshold (>= ${BGE_CANDIDATE_THRESHOLD}), adaptive seed: ${queue.length} pairs in queue, ${allPairsMap.size} total pairs (incl. cached)`);
+  const cachedCount = candidatePairs.length - pairsToScore.length;
+  console.log(
+    `[cluster] Static TOP_K=${TOP_K}: ${pairsToScore.length} pairs to score, ${cachedCount} cached pairs, ${candidatePairs.length} total candidates`
+  );
 
   const CHUNK_SIZE = 64;
   let totalScored = 0;
   const scoringStartTime = Date.now();
 
-  while (queue.length > 0) {
-    const chunk = queue.splice(0, CHUNK_SIZE);
+  while (totalScored < pairsToScore.length) {
+    const chunk = pairsToScore.slice(totalScored, totalScored + CHUNK_SIZE);
     const newPairInputs = chunk.map(({ i, j, bgeSim }) => ({
       titleA: nodes[i].scoreInput,
       titleB: nodes[j].scoreInput,
@@ -505,14 +449,13 @@ export async function runGraphClustering(): Promise<void> {
     const chunkStart = Date.now();
     const rawScoresChunk = await twoStageScore(newPairInputs);
     const chunkElapsedMs = Date.now() - chunkStart;
-    totalScored += chunk.length;
 
     const toInsertBatch: Array<{ articleAId: string; articleBId: string; score: number }> = [];
     for (let idx = 0; idx < chunk.length; idx++) {
-      const { pairKey: pk, i, j, bgeSim } = chunk[idx];
+      const pair = chunk[idx];
+      const { i, j } = pair;
       const score = rawScoresChunk[idx] ?? 0;
-      const entry = allPairsMap.get(pk)!;
-      entry.score = score;
+      pair.score = score;
       const nodeA = nodes[i];
       const nodeB = nodes[j];
       if (nodeA.type === 'article' && nodeB.type === 'article') {
@@ -520,91 +463,32 @@ export async function runGraphClustering(): Promise<void> {
         toInsertBatch.push({ articleAId: idA, articleBId: idB, score });
         edgeMap.set(edgeKey(idA, idB), score);
       }
-      if (score >= EDGE_THRESHOLD) {
-        edgesFound.set(i, (edgesFound.get(i) ?? 0) + 1);
-        edgesFound.set(j, (edgesFound.get(j) ?? 0) + 1);
-      }
-      if (articleIndices.includes(i)) {
-        const cur = maxScorePerArticle.get(i) ?? 0;
-        maxScorePerArticle.set(i, Math.max(cur, score));
-        scoredCountPerArticle.set(i, (scoredCountPerArticle.get(i) ?? 0) + 1);
-      }
-      if (articleIndices.includes(j)) {
-        const cur = maxScorePerArticle.get(j) ?? 0;
-        maxScorePerArticle.set(j, Math.max(cur, score));
-        scoredCountPerArticle.set(j, (scoredCountPerArticle.get(j) ?? 0) + 1);
-      }
     }
+    totalScored += chunk.length;
+
     if (toInsertBatch.length > 0) {
       await prisma.articleEdge.createMany({ data: toInsertBatch, skipDuplicates: true });
-    }
-
-    // Expansion: after each chunk. Pairs already in the queue are still scored; we only skip pulling new candidates for articles marked done (satisfied or hopeless).
-    const articlesInChunk = new Set<number>();
-    for (const { i, j } of chunk) {
-      if (articleIndices.includes(i)) articlesInChunk.add(i);
-      if (articleIndices.includes(j)) articlesInChunk.add(j);
-    }
-    for (const i of articlesInChunk) {
-      if (done.has(i)) continue;
-      if ((edgesFound.get(i) ?? 0) >= SATISFIED_EDGES) {
-        done.add(i);
-        continue;
-      }
-      if ((scoredCountPerArticle.get(i) ?? 0) >= PASS1_CANDIDATES && (maxScorePerArticle.get(i) ?? 0) < HOPELESS_THRESHOLD) {
-        done.add(i);
-        hopelessExitArticles.add(i);
-        continue;
-      }
-      if ((nextIndex.get(i) ?? 0) >= MAX_CANDIDATES_TOTAL) {
-        done.add(i);
-        hitCeilingArticles.add(i);
-        continue;
-      }
-      if ((edgesFound.get(i) ?? 0) < SATISFIED_EDGES && (nextIndex.get(i) ?? 0) < waitingList.get(i)!.length) {
-        expandedArticles.add(i);
-        pullCandidates(i, EXPANSION_BATCH);
-      }
     }
 
     const curPairsPerSec = chunkElapsedMs > 0 ? (chunk.length * 1000) / chunkElapsedMs : 0;
     const elapsedSinceStart = (Date.now() - scoringStartTime) / 1000;
     const avgPairsPerSec = elapsedSinceStart > 0 ? totalScored / elapsedSinceStart : 0;
     process.stdout.write(
-      `\r[cross-encoder] ${totalScored}/? pairs | ${curPairsPerSec.toFixed(1)} cur / ${avgPairsPerSec.toFixed(1)} avg pairs/sec | ${done.size}/${articleIndices.length} articles done`
+      `\r[cross-encoder] ${totalScored}/${pairsToScore.length} pairs | ${curPairsPerSec.toFixed(
+        1
+      )} cur / ${avgPairsPerSec.toFixed(1)} avg pairs/sec`
     );
   }
   process.stdout.write('\n');
 
-  const candidatePairs = Array.from(allPairsMap.values()).map(({ i, j, bgeSim }) => ({ i, j, bgeSim }));
-  const rawScores = Array.from(allPairsMap.values()).map((p) => p.score ?? 0);
-
-  const cachedCount = candidatePairs.length - totalScored;
-  console.log(`[cluster] Edge cache: ${cachedCount} cached, ${totalScored} new pairs scored (cache key: articleAId_articleBId sorted)`);
-  console.log(`[cluster] Adaptive selection: ${candidatePairs.length} candidate pairs total`);
-
   // BGE distribution of candidate pairs only
   const candidateBgeScores = candidatePairs.map((p) => p.bgeSim);
-  console.log('[cluster] BGE distribution (candidates only, after BGE threshold + adaptive):');
+  console.log('[cluster] BGE distribution (candidates only, after BGE threshold + TOP_K):');
   for (const [label, count] of bucketBge(candidateBgeScores)) {
     console.log(`  ${label}: ${count} pairs`);
   }
 
-  // Satisfied in Pass 1 vs needed expansion vs hit ceiling (+ max-score stats for ceiling-hit)
-  const satisfiedPass1 = articleIndices.filter((i) => (edgesFound.get(i) ?? 0) >= SATISFIED_EDGES && !expandedArticles.has(i)).length;
-  const neededExpansion = expandedArticles.size;
-  const hitCeiling = hitCeilingArticles.size;
-  let ceilingSummary = `hit MAX_CANDIDATES_TOTAL ceiling=${hitCeiling}`;
-  if (hitCeiling > 0) {
-    const ceilingBestScores = [...hitCeilingArticles].map((i) => maxScorePerArticle.get(i) ?? 0);
-    const avgBest = ceilingBestScores.reduce((a, b) => a + b, 0) / ceilingBestScores.length;
-    const pctAboveThreshold = (ceilingBestScores.filter((s) => s >= EDGE_THRESHOLD).length / ceilingBestScores.length) * 100;
-    ceilingSummary += ` (avg best score: ${avgBest.toFixed(2)}, pct with best>=EDGE_THRESHOLD: ${pctAboveThreshold.toFixed(0)}%)`;
-  }
-  console.log(`[cluster] Articles: satisfied in Pass 1 (no expansion)=${satisfiedPass1}, needed expansion=${neededExpansion}, ${ceilingSummary}`);
-  if (hopelessExitArticles.size > 0) {
-    console.log(`[cluster] Expansion saved: ${hopelessExitArticles.size} articles that would have hit ceiling (Best < ${HOPELESS_THRESHOLD})`);
-  }
+  const rawScores = candidatePairs.map((p) => p.score ?? 0);
 
   // Cross-encoder score distribution
   const ceBuckets: [string, number][] = [
@@ -623,15 +507,15 @@ export async function runGraphClustering(): Promise<void> {
   for (const s of rawScores) {
     const idx = Math.min(Math.floor(s * 10), 9);
     ceBuckets[idx][1]++;
-    if (s >= EDGE_THRESHOLD) pairsAboveEdgeThreshold++;
+    if (s >= BASE_THRESHOLD) pairsAboveEdgeThreshold++;
   }
   console.log('[cluster] Cross-encoder distribution (candidates, cached + new):');
   for (const [label, count] of ceBuckets) {
     console.log(`  ${label}: ${count} pairs`);
   }
-  console.log(`[cluster] After EDGE_THRESHOLD (>= ${EDGE_THRESHOLD}): ${pairsAboveEdgeThreshold} pairs above threshold (before heuristics)`);
+  console.log(`[cluster] After BASE_THRESHOLD (>= ${BASE_THRESHOLD}): ${pairsAboveEdgeThreshold} pairs above threshold (before heuristics)`);
 
-  // Heuristics (incl. time gate) applied at graph-build for every pair — cached or new.
+  // Heuristics (incl. trash filter + time-scaled required score) applied at graph-build for every pair — cached or new.
   let vetoedByHeuristics = 0;
   for (let k = 0; k < candidatePairs.length; k++) {
     const { i, j } = candidatePairs[k];
@@ -640,7 +524,7 @@ export async function runGraphClustering(): Promise<void> {
     const score = rawScores[k];
     const finalScore = applyHeuristics(score, nodeA.title, nodeB.title, nodeA.createdAt, nodeB.createdAt);
 
-    if (finalScore <= 0 || finalScore < EDGE_THRESHOLD) {
+    if (finalScore <= 0) {
       vetoedByHeuristics++;
       continue;
     }
@@ -649,7 +533,9 @@ export async function runGraphClustering(): Promise<void> {
     edgeCount++;
   }
 
-  console.log(`[cluster] After heuristics: vetoed ${vetoedByHeuristics} pairs, ${edgeCount} edges added to graph`);
+  console.log(
+    `[cluster] After heuristics (time-scaled required score): vetoed ${vetoedByHeuristics} pairs, ${edgeCount} edges added to graph`
+  );
   STEP_LOG('Build graph', Date.now() - graphStart, {
     nodes: graph.order, edges: edgeCount, candidates: candidatePairs.length, vetoedByHeuristics,
   });
@@ -691,6 +577,7 @@ export async function runGraphClustering(): Promise<void> {
   
   const dbWriteStart = Date.now();
   let savedIndex = 0;
+  let truncatedCommunitiesCount = 0;
 
   console.log('\n── Clustering Results ──');
 
@@ -702,6 +589,7 @@ export async function runGraphClustering(): Promise<void> {
 
     // Cap community size: keep top MAX_COMMUNITY_SIZE by similarity to centroid
     if (articleNodes.length > MAX_COMMUNITY_SIZE) {
+      truncatedCommunitiesCount++;
       const total = articleNodes.length;
       const dim = articleNodes[0].embedding.length;
       const avgEmb = new Float32Array(dim);
@@ -843,6 +731,11 @@ export async function runGraphClustering(): Promise<void> {
   process.stdout.write('\n');
 
   STEP_LOG('DB writes complete', Date.now() - dbWriteStart, { storiesWritten: savedIndex, articlesLinked: linked, newStoriesCreated: created });
+  if (truncatedCommunitiesCount > 0) {
+    console.log(
+      `[cluster] Truncated ${truncatedCommunitiesCount} communities that exceeded MAX_COMMUNITY_SIZE (${MAX_COMMUNITY_SIZE}).`
+    );
+  }
   console.log(`\n── Summary: ${linked} articles linked, ${created} new stories created ──`);
   STEP_LOG('Total run', Date.now() - runStart, { linked, created });
 }
