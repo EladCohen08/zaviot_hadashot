@@ -63,6 +63,12 @@ async function getStory(id: string): Promise<StoryWithArticles | null> {
   };
 }
 
+export async function generateMetadata({ params }: { params: { id: string } }) {
+  const story = await getStory(params.id);
+  if (!story) return { title: 'זוויות' };
+  return { title: `${story.title} | זוויות` };
+}
+
 export default async function StoryPage({ params }: { params: { id: string } }) {
   const story = await getStory(params.id);
   if (!story) return notFound();

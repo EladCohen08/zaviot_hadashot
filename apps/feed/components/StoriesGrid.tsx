@@ -137,7 +137,7 @@ export function StoriesGrid({ query }: Props) {
               <Mivzakim />
               <section className="rounded-2xl bg-zinc-950/80 border border-white/10 p-4" dir="rtl">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-sm font-semibold tracking-wide text-zinc-100">
+                  <h2 className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em]">
                     הכי מסוקר
                   </h2>
                 </div>

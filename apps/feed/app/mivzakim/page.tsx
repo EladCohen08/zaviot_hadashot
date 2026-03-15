@@ -192,23 +192,27 @@ export default function MivzakimPage() {
       <header className="border-b border-white/5 bg-[#0A0A0A]" dir="rtl">
         <div className="mx-auto max-w-3xl w-full px-4 py-4 space-y-4">
           <div className="flex items-center justify-between gap-4">
-            <Link
-              href="/"
-              className="flex items-center gap-1.5 text-sm font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
-              dir="ltr"
-            >
-              <span aria-hidden>←</span>
-              <span>חזרה לדף הבית</span>
-            </Link>
-            <h1 className="text-lg font-semibold text-zinc-200 text-right">כל המבזקים</h1>
+            <div className="flex items-center gap-2 shrink-0" dir="rtl">
+              <Link
+                href="/"
+                className="text-[13px] text-[#6b7280] hover:text-[#9ca3af] transition-colors"
+                dir="rtl"
+              >
+                <span aria-hidden>→</span> ראשי
+              </Link>
+              <span className="text-[12px] text-[#4b5563]" aria-hidden>
+                {new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' })}
+              </span>
+            </div>
+            <h1 className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em] text-right">כל המבזקים</h1>
             <div className="w-24" aria-hidden />
           </div>
           <input
             type="search"
-            placeholder="חפש לפי כותרת או מקור..."
+            placeholder="חפש סיפור או מקור..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-white/20 focus:outline-none focus:ring-1 focus:ring-white/10 text-right"
+            className="w-full rounded-full border border-gray-700 bg-[#1E1E1E] px-4 py-2 text-[14px] text-[#d1d5db] placeholder:text-[#6b7280] shadow-inner outline-none transition focus:border-accent focus:bg-[#1E1E1E] focus:ring-2 focus:ring-accent/30 text-right"
             aria-label="חיפוש מבזקים"
             dir="rtl"
           />
@@ -220,7 +224,7 @@ export default function MivzakimPage() {
         <div className="sticky top-0 z-40 relative w-full min-h-[56px] bg-[#0A0A0A]/90 backdrop-blur-md border-b border-white/5 mb-4">
           {/* Date pill: absolute so perfectly centered in viewport regardless of filter width */}
           <span
-            className="absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 bg-[#1A1A1A] text-zinc-300 text-xs font-medium leading-none px-4 py-2 rounded-full border border-white/5 shadow-sm h-9 flex items-center box-border pointer-events-none"
+            className="absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 bg-[#1f2937] text-[#f3f4f6] text-xs font-medium leading-none px-4 py-2 rounded-lg h-9 flex items-center box-border pointer-events-none"
             aria-live="polite"
           >
             {radarLabel}
@@ -228,8 +232,8 @@ export default function MivzakimPage() {
           <div className="grid grid-cols-3 items-center max-w-3xl mx-auto w-full px-4 py-3.5 min-h-[56px]" dir="rtl">
             {/* Right (RTL col 1): Filter pill — סנן לפי מקור | logos | נקה (inside pill, to the left of logos when active) */}
             <div className="flex items-center justify-start min-h-9">
-              <div className="flex items-center gap-2.5 bg-[#1A1A1A] text-zinc-300 text-xs leading-none rounded-full pl-3 pr-3 py-2 border border-white/5 shadow-sm min-h-9 box-border">
-                <span className="font-medium text-zinc-400 shrink-0 leading-none">סנן לפי מקור</span>
+              <div className="flex items-center gap-2.5 bg-[#1a1a1e] border border-gray-800 rounded-lg pl-3 pr-3 py-2 text-zinc-300 text-xs leading-none min-h-9 box-border">
+                <span className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em] shrink-0 leading-none">סנן לפי מקור</span>
                 <div className="flex items-center gap-1.5 overflow-x-auto max-w-[140px] sm:max-w-[220px] scrollbar-hide py-0.5 px-0.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
                   {sources.map((src) => {
                     const isSelected = selectedSourceIds.has(src.key);
@@ -270,7 +274,7 @@ export default function MivzakimPage() {
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/5 px-2.5 py-1 rounded-full transition-colors shrink-0 -my-0.5"
+                    className="border border-[#374151] rounded-md py-[2px] px-[10px] text-[12px] text-[#9ca3af] bg-transparent hover:border-[#6b7280] hover:text-[#d1d5db] transition-colors shrink-0 -my-0.5"
                     aria-label="נקה סינון"
                   >
                     נקה
@@ -329,7 +333,7 @@ export default function MivzakimPage() {
                     className="date-section pt-4 first:pt-2"
                   >
                     {!isToday && (
-                      <div className="w-full text-center py-6 text-xs font-medium text-zinc-500">
+                      <div className="w-full text-center py-6 text-xs font-medium text-[#6b7280] bg-transparent">
                         {headerLabel}
                       </div>
                     )}
@@ -363,14 +367,14 @@ export default function MivzakimPage() {
                               )}
                               {/* Time next to logo */}
                               <span
-                                className="text-sm text-zinc-500 font-mono shrink-0 mx-2"
+                                className="text-[12px] font-normal text-[#9ca3af] shrink-0 mx-2 tabular-nums"
                                 dir="ltr"
                                 aria-hidden
                               >
                                 {formatTime(article.published_at, article.source?.name)}
                               </span>
                               {/* Text: flex-grow */}
-                              <span className="flex-1 min-w-0 text-right text-zinc-200 font-medium text-[14px] leading-snug truncate">
+                              <span className="flex-1 min-w-0 text-right text-[14px] font-normal text-[#e5e7eb] leading-[1.5] truncate">
                                 {article.title}
                               </span>
                             </a>

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'כל המבזקים | Zaviot',
+  title: 'מבזקים | זוויות',
 };
 
 export default function MivzakimLayout({

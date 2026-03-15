@@ -173,7 +173,7 @@ export function Mivzakim() {
       <div className="flex justify-between items-center mb-3 gap-3">
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-          <h2 className="text-sm font-semibold tracking-wide text-zinc-200">
+          <h2 className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em]">
             מבזקים
           </h2>
         </div>
@@ -216,8 +216,8 @@ export function Mivzakim() {
   }
 
   const filterPill = (
-    <div className="flex items-center gap-2 bg-[#1A1A1A] rounded-full px-2.5 py-1 shrink-0" dir="rtl">
-      <span className="text-xs font-medium text-zinc-400 shrink-0">סנן לפי מקור</span>
+    <div className="flex items-center gap-2 bg-[#1a1a1e] border border-gray-800 rounded-lg px-2.5 py-1 shrink-0" dir="rtl">
+      <span className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em] shrink-0">סנן לפי מקור</span>
       {/* Scrollable logos — gap-1.5, py-2 px-1 to avoid clipping scaled icons */}
       <div className="flex items-center gap-1.5 overflow-x-auto max-w-[120px] sm:max-w-[200px] scrollbar-hide py-2 px-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
         {sources.map((src) => {
@@ -260,7 +260,7 @@ export function Mivzakim() {
         <button
           type="button"
           onClick={clearFilters}
-          className="text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/5 px-3 py-1.5 rounded-full transition-colors shrink-0"
+          className="border border-[#374151] rounded-md py-[2px] px-[10px] text-[12px] text-[#9ca3af] bg-transparent hover:border-[#6b7280] hover:text-[#d1d5db] transition-colors shrink-0"
           aria-label="נקה סינון"
         >
           נקה
@@ -314,14 +314,14 @@ export function Mivzakim() {
                         )}
                         {/* Time next to logo */}
                         <span
-                          className="text-sm text-zinc-500 font-mono shrink-0 mx-2"
+                          className="text-[12px] font-normal text-[#9ca3af] shrink-0 mx-2 tabular-nums"
                           dir="ltr"
                           aria-hidden
                         >
                           {time}
                         </span>
                         {/* Text: flex-grow, can truncate */}
-                        <p className="flex-1 min-w-0 text-right text-zinc-200 font-medium text-[14px] leading-snug line-clamp-2">
+                        <p className="flex-1 min-w-0 text-right text-[14px] font-normal text-[#e5e7eb] leading-[1.5] line-clamp-2">
                           {article.title}
                         </p>
                       </a>
@@ -338,9 +338,9 @@ export function Mivzakim() {
       <div className="mt-3 pt-3 border-t border-white/5 text-center" dir="rtl">
         <Link
           href="/mivzakim"
-          className="text-sm text-zinc-500 hover:text-zinc-200 transition-colors"
+          className="text-[13px] font-medium text-[#9ca3af] tracking-[0.03em] hover:text-[#d1d5db] transition-colors"
         >
-          לכל המבזקים ←
+          <span aria-hidden>←</span> לכל המבזקים
         </Link>
       </div>
     </Shell>

@@ -36,8 +36,8 @@ export function HomeWithSearch() {
           <div className="flex min-w-0 max-w-md flex-1 items-center justify-end">
             <input
               type="search"
-              placeholder="חפש לפי כותרת סיפור או מקור (לדוגמה: ״חמאס״, ״ynet״)..."
-              className="w-full rounded-full border border-gray-700 bg-[#1E1E1E] px-4 py-2 text-sm text-gray-100 shadow-inner outline-none transition focus:border-accent focus:bg-[#1E1E1E] focus:ring-2 focus:ring-accent/30 placeholder:text-gray-500"
+              placeholder="חפש סיפור או מקור..."
+              className="w-full rounded-full border border-gray-700 bg-[#1E1E1E] px-4 py-2 text-[14px] text-[#d1d5db] shadow-inner outline-none transition focus:border-accent focus:bg-[#1E1E1E] focus:ring-2 focus:ring-accent/30 placeholder:text-[#6b7280]"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="חיפוש סיפורים"

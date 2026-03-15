@@ -87,10 +87,10 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
     : 'absolute inset-0 w-full h-full';
 
   const headingClassName = isHero
-    ? 'text-2xl md:text-3xl font-bold text-white leading-tight line-clamp-3'
+    ? 'text-2xl md:text-3xl font-bold text-[#f3f4f6] leading-tight line-clamp-3'
     : isCompact
-      ? 'text-sm font-medium text-white leading-snug line-clamp-2'
-      : 'text-lg font-bold text-white leading-tight line-clamp-2';
+      ? 'text-[14px] font-normal text-[#e5e7eb] leading-[1.5] line-clamp-2'
+      : 'text-[16px] font-medium text-[#f3f4f6] leading-[1.4] line-clamp-2';
 
   const showSummaryPreview = !isCompact && !!summaryPreview;
 
@@ -112,7 +112,7 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
         ))}
         {showCounter && (
           <div
-            className="w-6 h-6 rounded-full border border-white/15 bg-black/70 flex items-center justify-center text-[10px] font-medium text-white opacity-80 group-hover:opacity-100 transition-opacity flex-shrink-0"
+            className={`rounded-full bg-[#1f2937] border border-[#374151] flex items-center justify-center text-[10px] font-semibold text-[#9ca3af] flex-shrink-0 group-hover:opacity-100 transition-opacity ${counterValue >= 10 ? 'w-6 h-6' : 'w-5 h-5'}`}
             aria-label={`${sourceCount} מקורות`}
           >
             +{counterValue}
@@ -120,7 +120,7 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
         )}
       </div>
       {relativeTime && (
-        <span className="text-gray-400 text-xs tabular-nums">
+        <span className="text-[12px] font-normal text-[#9ca3af] tabular-nums">
           {relativeTime}
         </span>
       )}
@@ -206,7 +206,7 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
       <div className="absolute inset-x-0 bottom-0 p-4 pt-16 flex flex-col gap-3 text-right">
         <h2 className={headingClassName}>{aiHeadline}</h2>
         {showSummaryPreview && (
-          <p className="text-sm text-gray-100/90 line-clamp-2">
+          <p className="text-[14px] font-light text-[#9ca3af] leading-[1.6] line-clamp-2">
             {summaryPreview}
           </p>
         )}
