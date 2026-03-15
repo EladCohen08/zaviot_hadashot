@@ -165,16 +165,19 @@ export function Mivzakim() {
   const buildFaviconUrl = (domain: string, sz = 64) =>
     `https://www.google.com/s2/favicons?domain=${domain}&sz=${sz}`;
 
-  const Shell = ({ children }: { children: ReactNode }) => (
+  const Shell = ({ children, filterPill }: { children: ReactNode; filterPill: ReactNode }) => (
     <section
-      className="rounded-2xl bg-zinc-950/80 border border-white/10 p-4 overflow-hidden"
+      className="max-w-3xl mx-auto w-full px-4 rounded-2xl border border-white/5 bg-white/[0.02] p-4 overflow-hidden"
       dir="rtl"
     >
-      <div className="flex items-center gap-2 mb-3">
-        <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-        <h2 className="text-sm font-semibold tracking-wide text-zinc-100">
-          מבזקים
-        </h2>
+      <div className="flex justify-between items-center mb-3 gap-3">
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+          <h2 className="text-sm font-semibold tracking-wide text-zinc-200">
+            מבזקים
+          </h2>
+        </div>
+        {filterPill}
       </div>
       {children}
     </section>
@@ -182,7 +185,7 @@ export function Mivzakim() {
 
   if (loading && flashes.length === 0) {
     return (
-      <Shell>
+      <Shell filterPill={<div />}>
         <div className="space-y-3">
           {[1, 2, 3, 4].map((i) => (
             <div
@@ -198,87 +201,88 @@ export function Mivzakim() {
 
   if (error) {
     return (
-      <Shell>
-        <p className="text-xs text-red-300 text-right">שגיאה בטעינת המבזקים</p>
+      <Shell filterPill={<div />}>
+        <p className="text-sm text-red-400/90 text-right">שגיאה בטעינת המבזקים</p>
       </Shell>
     );
   }
 
   if (!flashes.length) {
     return (
-      <Shell>
-        <p className="text-xs text-gray-400 text-right">אין מבזקים זמינים כרגע.</p>
+      <Shell filterPill={<div />}>
+        <p className="text-sm text-zinc-500 text-right">אין מבזקים זמינים כרגע.</p>
       </Shell>
     );
   }
 
-  return (
-    <Shell>
-      {/* Filter: סנן לפי מקור */}
-      <div className="mb-4">
-        <p className="text-xs font-medium text-zinc-400 mb-2">סנן לפי מקור:</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="text-xs text-zinc-400 hover:text-amber-400 transition-colors underline underline-offset-2"
-          >
-            הראה הכל
-          </button>
-          {sources.length > 0 && <span className="text-zinc-600">|</span>}
-          {sources.map((src) => {
-            const isSelected = selectedSourceIds.has(src.key);
-            return (
-              <button
-                key={src.key}
-                type="button"
-                onClick={() => toggleSource(src.key)}
-                title={src.name}
-                className={`
-                  flex-shrink-0 rounded-full p-0.5 transition-all duration-300 ease-out
-                  ${isSelected
-                    ? 'scale-105 ring-2 ring-amber-400/80 ring-offset-1 ring-offset-zinc-950 shadow-[0_0_8px_rgba(251,191,36,0.28)]'
-                    : 'scale-100 opacity-70 hover:opacity-100 hover:scale-[1.02]'
-                  }
-                `}
-                aria-pressed={isSelected}
-                aria-label={`${src.name} ${isSelected ? 'פעיל' : 'לא פעיל'}`}
-              >
-                <span className="block h-9 w-9 rounded-full overflow-hidden bg-white/5">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={buildFaviconUrl(src.domain, 128)}
-                    alt=""
-                    className="h-full w-full object-contain"
-                    width={36}
-                    height={36}
-                  />
-                </span>
-              </button>
-            );
-          })}
-        </div>
+  const filterPill = (
+    <div className="flex items-center gap-2 bg-[#1A1A1A] rounded-full px-2.5 py-1 shrink-0" dir="rtl">
+      <span className="text-xs font-medium text-zinc-400 shrink-0">סנן לפי מקור</span>
+      {/* Scrollable logos — gap-1.5, py-2 px-1 to avoid clipping scaled icons */}
+      <div className="flex items-center gap-1.5 overflow-x-auto max-w-[120px] sm:max-w-[200px] scrollbar-hide py-2 px-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        {sources.map((src) => {
+          const isSelected = selectedSourceIds.has(src.key);
+          const hasSelection = selectedSourceIds.size > 0;
+          return (
+            <button
+              key={src.key}
+              type="button"
+              onClick={() => toggleSource(src.key)}
+              title={src.name}
+              className={`
+                flex-shrink-0 rounded-full p-0.5 transition-all duration-300 ease-out cursor-pointer
+                ${hasSelection
+                  ? isSelected
+                    ? 'scale-[1.15] opacity-100 shadow-sm z-10'
+                    : 'scale-90 opacity-40 grayscale hover:opacity-80 hover:grayscale-0 hover:scale-100'
+                  : 'opacity-90 hover:opacity-100'
+                }
+              `}
+              aria-pressed={isSelected}
+              aria-label={`${src.name} ${isSelected ? 'פעיל' : 'לא פעיל'}`}
+            >
+              <span className="block w-6 h-6 rounded-full overflow-hidden bg-white/5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={buildFaviconUrl(src.domain, 128)}
+                  alt=""
+                  className="h-full w-full object-contain"
+                  width={24}
+                  height={24}
+                />
+              </span>
+            </button>
+          );
+        })}
       </div>
+      {/* Clear button (far left of pill) */}
+      {selectedSourceIds.size > 0 && (
+        <button
+          type="button"
+          onClick={clearFilters}
+          className="text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/5 px-3 py-1.5 rounded-full transition-colors shrink-0"
+          aria-label="נקה סינון"
+        >
+          נקה
+        </button>
+      )}
+    </div>
+  );
 
-      <div className="relative">
-        <div className="max-h-[350px] overflow-y-auto pr-1 space-y-4 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-gray-700/80 scrollbar-hide [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
+  return (
+    <Shell filterPill={filterPill}>
+      <div className="relative" dir="rtl">
+        <div className="max-h-[350px] overflow-y-auto ps-1 space-y-4 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-zinc-700/80 scrollbar-hide [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
           {filteredFlashes.length === 0 && selectedSourceIds.size > 0 ? (
-            <p className="text-xs text-zinc-500 text-right py-4">
+            <p className="text-sm text-zinc-500 text-right py-4">
               אין מבזקים למקורות שנבחרו.
             </p>
           ) : (
           byDay.sortedKeys.map((dateKey) => {
             const items = byDay.map.get(dateKey) ?? [];
-            const headerLabel = getDateHeaderLabel(items[0]?.published_at ?? null);
             return (
               <section key={dateKey}>
-                <h3
-                  className="sticky top-0 z-10 py-1.5 mb-2 text-xs font-semibold text-zinc-400 bg-zinc-950/95 backdrop-blur border-b border-white/5 -mx-1 px-1"
-                  style={{ position: 'sticky', top: 0, zIndex: 10 }}
-                >
-                  {headerLabel}
-                </h3>
-                <div className="space-y-0">
+                <div className="space-y-2" dir="rtl">
                   {items.map((article) => {
                     const time = formatTime(article.published_at);
                     const domain = getDomainForFavicon(article.source, article.url);
@@ -290,33 +294,36 @@ export function Mivzakim() {
                         href={article.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-lg hover:bg-zinc-800 transition-colors duration-150 border-b border-gray-800/50 last:border-b-0"
+                        className="group flex flex-row items-center gap-0 w-full bg-white/[0.02] hover:bg-white/[0.05] border border-white/5 rounded-xl px-3 py-2.5 transition-all cursor-pointer active:scale-[0.99]"
+                        dir="rtl"
                       >
+                        {/* Right: source logo */}
+                        {favicon ? (
+                          <span className="w-5 h-5 flex-shrink-0 rounded-md overflow-hidden bg-white/5">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={favicon}
+                              alt=""
+                              className="h-full w-full object-contain"
+                              width={20}
+                              height={20}
+                            />
+                          </span>
+                        ) : (
+                          <div className="w-5 h-5 flex-shrink-0 rounded-md bg-white/5" />
+                        )}
+                        {/* Time next to logo */}
                         <span
-                          className="text-zinc-400 tabular-nums text-xs flex-shrink-0"
+                          className="text-sm text-zinc-500 font-mono shrink-0 mx-2"
                           dir="ltr"
+                          aria-hidden
                         >
                           {time}
                         </span>
-                        <div className="flex items-center gap-2 flex-1 min-w-0 justify-end">
-                          {favicon ? (
-                            <span className="h-4 w-4 flex-shrink-0 rounded-full overflow-hidden bg-white/10">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={favicon}
-                                alt=""
-                                className="h-full w-full object-contain"
-                                width={16}
-                                height={16}
-                              />
-                            </span>
-                          ) : (
-                            <div className="h-4 w-4 flex-shrink-0 rounded-full bg-zinc-800" />
-                          )}
-                          <p className="text-sm text-zinc-200 leading-snug text-right line-clamp-2">
-                            {article.title}
-                          </p>
-                        </div>
+                        {/* Text: flex-grow, can truncate */}
+                        <p className="flex-1 min-w-0 text-right text-zinc-200 font-medium text-[14px] leading-snug line-clamp-2">
+                          {article.title}
+                        </p>
                       </a>
                     );
                   })}
@@ -326,12 +333,12 @@ export function Mivzakim() {
           })
           )}
         </div>
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-zinc-950/95 via-zinc-950/40 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0A0A0A]/95 via-[#0A0A0A]/40 to-transparent" />
       </div>
-      <div className="mt-3 pt-3 border-t border-white/10 text-center">
+      <div className="mt-3 pt-3 border-t border-white/5 text-center" dir="rtl">
         <Link
           href="/mivzakim"
-          className="text-xs text-zinc-400 hover:text-amber-500/90 transition-colors"
+          className="text-sm text-zinc-500 hover:text-zinc-200 transition-colors"
         >
           לכל המבזקים ←
         </Link>

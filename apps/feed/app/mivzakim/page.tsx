@@ -68,6 +68,7 @@ export default function MivzakimPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedSourceIds, setSelectedSourceIds] = useState<Set<string>>(new Set());
+  const [activeDate, setActiveDate] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/flashes')
@@ -145,20 +146,56 @@ export default function MivzakimPage() {
 
   const clearFilters = useCallback(() => setSelectedSourceIds(new Set()), []);
 
+  useEffect(() => {
+    if (byDay.sortedKeys.length > 0) setActiveDate(byDay.sortedKeys[0]);
+  }, [byDay.sortedKeys]);
+
+  // Scroll spy: update activeDate so the fixed pill shows the current section's date
+  useEffect(() => {
+    if (byDay.sortedKeys.length === 0) return;
+    const PILL_TOP = 160;
+    const onScroll = () => {
+      const sections = document.querySelectorAll<HTMLElement>('section[data-date-key]');
+      if (sections.length === 0) return;
+      const candidates = [...sections].filter((s) => {
+        const r = s.getBoundingClientRect();
+        return r.top <= PILL_TOP && r.bottom > PILL_TOP;
+      });
+      if (candidates.length > 0) {
+        const topmost = candidates.sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0];
+        setActiveDate(topmost.dataset.dateKey ?? null);
+      } else {
+        const sorted = [...sections].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+        const firstVisible = sorted.find((s) => s.getBoundingClientRect().bottom > 0);
+        setActiveDate((firstVisible?.dataset.dateKey ?? sorted[0]?.dataset.dateKey) ?? byDay.sortedKeys[0]);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [byDay.sortedKeys, byDay.map]);
+
+  const fixedPillLabel =
+    activeDate && byDay.map.has(activeDate)
+      ? getDateHeaderLabelShort(byDay.map.get(activeDate)?.[0]?.published_at ?? null)
+      : byDay.sortedKeys[0]
+        ? getDateHeaderLabelShort(byDay.map.get(byDay.sortedKeys[0])?.[0]?.published_at ?? null)
+        : '—';
+
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-10 border-b border-gray-800/50 bg-[#121214]/90 backdrop-blur supports-[backdrop-filter]:bg-[#121214]/80">
-        <div className="mx-auto max-w-3xl px-4 py-3 space-y-3">
+    <div className="min-h-screen bg-[#0A0A0A]" dir="rtl">
+      <header className="sticky top-0 z-10 border-b border-white/5 bg-[#0A0A0A]/90 backdrop-blur-md" dir="rtl">
+        <div className="mx-auto max-w-3xl w-full px-4 py-4 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <Link
               href="/"
-              className="flex items-center gap-1.5 text-sm font-medium text-zinc-300 hover:text-white transition-colors"
+              className="flex items-center gap-1.5 text-sm font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
               dir="ltr"
             >
               <span aria-hidden>←</span>
               <span>חזרה לדף הבית</span>
             </Link>
-            <h1 className="text-lg font-semibold text-zinc-100">כל המבזקים</h1>
+            <h1 className="text-lg font-semibold text-zinc-200 text-right">כל המבזקים</h1>
             <div className="w-24" aria-hidden />
           </div>
           <input
@@ -166,58 +203,78 @@ export default function MivzakimPage() {
             placeholder="חפש לפי כותרת או מקור..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-lg border border-gray-700 bg-[#1E1E1E] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none focus:ring-1 focus:ring-zinc-500"
+            className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-white/20 focus:outline-none focus:ring-1 focus:ring-white/10 text-right"
             aria-label="חיפוש מבזקים"
+            dir="rtl"
           />
-          {/* Source filter: same as main Mivzakim widget, non-sticky date headers below */}
-          <div>
-            <p className="text-xs font-medium text-zinc-400 mb-2">סנן לפי מקור:</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="text-xs text-zinc-400 hover:text-amber-400 transition-colors underline underline-offset-2"
-              >
-                הראה הכל
-              </button>
-              {sources.length > 0 && <span className="text-zinc-600">|</span>}
-              {sources.map((src) => {
-                const isSelected = selectedSourceIds.has(src.key);
-                return (
-                  <button
-                    key={src.key}
-                    type="button"
-                    onClick={() => toggleSource(src.key)}
-                    title={src.name}
-                    className={`
-                      flex-shrink-0 rounded-full p-0.5 transition-all duration-300 ease-out
-                      ${isSelected
-                        ? 'scale-105 ring-2 ring-amber-400/80 ring-offset-1 ring-offset-[#121214] shadow-[0_0_8px_rgba(251,191,36,0.28)]'
-                        : 'scale-100 opacity-70 hover:opacity-100 hover:scale-[1.02]'
-                      }
-                    `}
-                    aria-pressed={isSelected}
-                    aria-label={`${src.name} ${isSelected ? 'פעיל' : 'לא פעיל'}`}
-                  >
-                    <span className="block h-9 w-9 rounded-full overflow-hidden bg-white/5">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={FAVICON_URL(src.domain, 128)}
-                        alt=""
-                        className="h-full w-full object-contain"
-                        width={36}
-                        height={36}
-                      />
-                    </span>
-                  </button>
-                );
-              })}
+          {/* סנן לפי מקור: single-line label, scrollable logos, נקה — RTL; justify-start = right-align in RTL */}
+          <div className="flex justify-start" dir="rtl">
+            <div className="flex items-center gap-2 bg-[#1A1A1A] rounded-full px-2.5 py-1 shrink-0">
+              <span className="text-xs font-medium text-zinc-400 shrink-0">סנן לפי מקור</span>
+              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[120px] sm:max-w-[200px] scrollbar-hide py-2 px-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                {sources.map((src) => {
+                  const isSelected = selectedSourceIds.has(src.key);
+                  const hasSelection = selectedSourceIds.size > 0;
+                  return (
+                    <button
+                      key={src.key}
+                      type="button"
+                      onClick={() => toggleSource(src.key)}
+                      title={src.name}
+                      className={`
+                        flex-shrink-0 rounded-full p-0.5 transition-all duration-300 ease-out cursor-pointer
+                        ${hasSelection
+                          ? isSelected
+                            ? 'scale-[1.15] opacity-100 shadow-sm z-10'
+                            : 'scale-90 opacity-40 grayscale hover:opacity-80 hover:grayscale-0 hover:scale-100'
+                          : 'opacity-90 hover:opacity-100'
+                        }
+                      `}
+                      aria-pressed={isSelected}
+                      aria-label={`${src.name} ${isSelected ? 'פעיל' : 'לא פעיל'}`}
+                    >
+                      <span className="block w-6 h-6 rounded-full overflow-hidden bg-white/5">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={FAVICON_URL(src.domain, 128)}
+                          alt=""
+                          className="h-full w-full object-contain"
+                          width={24}
+                          height={24}
+                        />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedSourceIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/5 px-3 py-1.5 rounded-full transition-colors shrink-0"
+                  aria-label="נקה סינון"
+                >
+                  נקה
+                </button>
+              )}
             </div>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 py-6" dir="rtl">
+      {/* Fixed "radar" date pill — stays put, text updates via scroll spy */}
+      {!loading && !error && articles.length > 0 && byDay.sortedKeys.length > 0 && (
+        <div
+          className="fixed top-[140px] left-1/2 -translate-x-1/2 z-30 bg-[#1A1A1A] text-zinc-200 text-xs px-5 py-1.5 rounded-full font-medium border border-white/5 shadow-md transition-all pointer-events-none"
+          dir="rtl"
+          aria-live="polite"
+        >
+          {fixedPillLabel}
+        </div>
+      )}
+
+      <main className="mx-auto max-w-3xl w-full px-4 pt-2 pb-6" dir="rtl">
+        <div>
         {loading && (
           <div className="space-y-3">
             {[1, 2, 3, 4, 5].map((i) => (
@@ -231,11 +288,11 @@ export default function MivzakimPage() {
         )}
 
         {error && (
-          <p className="text-sm text-red-300 text-right py-4">{error}</p>
+          <p className="text-sm text-red-400/90 text-right py-4">{error}</p>
         )}
 
         {!loading && !error && articles.length === 0 && (
-          <p className="text-sm text-gray-400 text-right py-4">אין מבזקים זמינים.</p>
+          <p className="text-sm text-zinc-500 text-right py-4">אין מבזקים זמינים.</p>
         )}
 
         {!loading && !error && articles.length > 0 && (
@@ -249,13 +306,9 @@ export default function MivzakimPage() {
             ) : (
               byDay.sortedKeys.map((dateKey) => {
                 const items = byDay.map.get(dateKey) ?? [];
-                const headerLabel = getDateHeaderLabelShort(items[0]?.published_at ?? null);
                 return (
-                  <section key={dateKey}>
-                    <h2 className="sticky top-[7.25rem] z-10 text-sm font-semibold text-zinc-400 mb-3 py-1.5 border-b border-white/5 bg-[#121214]/95 backdrop-blur -mx-4 px-4">
-                      {headerLabel}
-                    </h2>
-                    <ul className="space-y-0">
+                  <section key={dateKey} id={dateKey} data-date-key={dateKey} className="pt-4 first:pt-2">
+                    <ul className="space-y-2">
                       {items.map((article) => {
                         const domain = getDomainForFavicon(article.source, article.url);
                         const favicon = domain ? FAVICON_URL(domain) : null;
@@ -265,33 +318,36 @@ export default function MivzakimPage() {
                               href={article.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="flex items-center justify-between gap-3 py-3 px-3 -mx-3 rounded-lg hover:bg-zinc-800 transition-colors duration-150 border-b border-white/5 last:border-b-0"
+                              className="group flex flex-row items-center gap-0 w-full px-5 py-3.5 bg-[#131313] hover:bg-[#1f1f1f] border border-white/5 rounded-2xl transition-all cursor-pointer"
+                              dir="rtl"
                             >
+                              {/* Right: source logo */}
+                              {favicon ? (
+                                <span className="w-6 h-6 flex-shrink-0 rounded-md overflow-hidden bg-white/5 shadow-sm">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={favicon}
+                                    alt=""
+                                    className="h-full w-full object-contain"
+                                    width={24}
+                                    height={24}
+                                  />
+                                </span>
+                              ) : (
+                                <div className="w-6 h-6 flex-shrink-0 rounded-md bg-white/5 shadow-sm" />
+                              )}
+                              {/* Time next to logo */}
                               <span
-                                className="text-zinc-400 tabular-nums text-xs flex-shrink-0 w-10"
+                                className="text-sm text-zinc-500 font-mono shrink-0 mx-2"
                                 dir="ltr"
+                                aria-hidden
                               >
                                 {formatTime(article.published_at, article.source?.name)}
                               </span>
-                              <div className="flex items-center gap-2 flex-1 min-w-0 justify-end">
-                                {favicon ? (
-                                  <span className="h-4 w-4 flex-shrink-0 rounded-full overflow-hidden bg-white/10">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                      src={favicon}
-                                      alt=""
-                                      className="h-full w-full object-contain"
-                                      width={16}
-                                      height={16}
-                                    />
-                                  </span>
-                                ) : (
-                                  <div className="h-4 w-4 flex-shrink-0 rounded-full bg-white/10" />
-                                )}
-                                <span className="text-sm text-zinc-200 group-hover:text-white transition-colors flex-1 min-w-0 text-right">
-                                  {article.title}
-                                </span>
-                              </div>
+                              {/* Text: flex-grow */}
+                              <span className="flex-1 min-w-0 text-right text-zinc-200 font-medium text-[14px] leading-snug truncate">
+                                {article.title}
+                              </span>
                             </a>
                           </li>
                         );
@@ -303,6 +359,7 @@ export default function MivzakimPage() {
             )}
           </div>
         )}
+        </div>
       </main>
     </div>
   );
