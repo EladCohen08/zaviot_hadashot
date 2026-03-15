@@ -25,6 +25,10 @@ const SOURCE_NAME_TO_DOMAIN: Record<string, string> = {
   'כיכר השבת': 'kikar.co.il',
   'makor rishon': 'makorrishon.co.il',
   'מקור ראשון': 'makorrishon.co.il',
+  'channel 14': 'c14.co.il',
+  'ערוץ 14': 'c14.co.il',
+  'srugim': 'srugim.co.il',
+  'סרוגים': 'srugim.co.il',
 };
 
 function normalizeNameForLookup(name: string): string {

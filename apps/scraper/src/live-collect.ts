@@ -54,28 +54,29 @@ const TOPIC_URLS = [
 ];
 
 const MIVZAKIM_FEEDS = [
-  { sourceName: 'Ynet', url: 'http://www.ynet.co.il/Integration/StoryRss1854.xml' },
-  { sourceName: 'Walla', url: 'https://rss.walla.co.il/feed/22' },
-  { sourceName: 'Maariv', url: 'https://www.maariv.co.il/Rss/RssMivzakim' },
+  { sourceName: 'Ynet',         url: 'http://www.ynet.co.il/Integration/StoryRss1854.xml' },
+  { sourceName: 'Walla',        url: 'https://rss.walla.co.il/feed/22' },
+  { sourceName: 'Maariv',       url: 'https://www.maariv.co.il/Rss/RssMivzakim' },
   { sourceName: 'Israel Hayom', url: 'https://www.israelhayom.co.il/rss' },
-  { sourceName: 'N12', url: 'https://storage.googleapis.com/mako-sitemaps/rssHomepage.xml' },
-  // Fallbacks when primary feed fails (500 / timeout / empty)
-  { sourceName: 'Ynet', url: 'http://www.ynet.co.il/Integration/StoryRss2.xml' },
+  { sourceName: 'N12',          url: 'https://storage.googleapis.com/mako-sitemaps/rssHomepage.xml' },
+  { sourceName: 'Arutz 7',      url: 'https://www.inn.co.il/Rss.aspx' },
+  { sourceName: 'Channel 14',   url: 'https://www.c14.co.il/feed/?cat=flash' },
+  // Fallback
+  { sourceName: 'Ynet',         url: 'http://www.ynet.co.il/Integration/StoryRss2.xml' },
 ];
 
 const DIRECT_RSS_FEEDS = [
-  { sourceName: 'Ynet', url: 'http://www.ynet.co.il/Integration/StoryRss2.xml' },
-  { sourceName: 'Walla', url: 'https://rss.walla.co.il/feed/1?type=main' },
-  { sourceName: 'N12', url: 'https://rcs.mako.co.il/rss/news-israel.xml' },
-  { sourceName: 'Haaretz', url: 'https://www.haaretz.co.il/cmlink/1.1470869' },
-  { sourceName: 'Maariv', url: 'https://www.maariv.co.il/Rss/RssChadashot' },
-  { sourceName: 'Israel Hayom', url: 'https://www.israelhayom.co.il/rss' },
-  { sourceName: 'Calcalist', url: 'https://www.calcalist.co.il/GeneralRSS/0,16335,L-3220,00.xml' },
-  { sourceName: 'TheMarker', url: 'https://www.themarker.com/cmlink/1.146023' },
-  { sourceName: 'Globes', url: 'https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?nodeID=821' },
-  { sourceName: 'Arutz 7', url: 'https://www.inn.co.il/Rss.aspx' },
-  { sourceName: 'Kikar HaShabbat', url: 'https://www.kikar.co.il/rss.php' },
-  { sourceName: 'Makor Rishon', url: 'https://www.makorrishon.co.il/feed/' },
+  { sourceName: 'Ynet',              url: 'http://www.ynet.co.il/Integration/StoryRss2.xml' },
+  { sourceName: 'Walla',             url: 'https://rss.walla.co.il/feed/1' },
+  { sourceName: 'Walla',             url: 'https://rss.walla.co.il/feed/2' },
+  { sourceName: 'N12',               url: 'https://rcs.mako.co.il/rss/news-israel.xml' },
+  { sourceName: 'Haaretz',           url: 'https://www.haaretz.co.il/cmlink/1.1470869' },
+  { sourceName: 'Maariv',            url: 'https://www.maariv.co.il/Rss/RssChadashot' },
+  { sourceName: 'Israel Hayom',       url: 'https://www.israelhayom.co.il/rss' },
+  { sourceName: 'Arutz 7',          url: 'https://www.inn.co.il/Rss.aspx' },
+  { sourceName: 'Kikar HaShabbat',   url: 'https://a.kikar.co.il/v1/rss/articles/latest/rss2' },
+  { sourceName: 'Srugim',            url: 'https://www.srugim.co.il/feed' },
+  { sourceName: 'Channel 14',        url: 'https://www.c14.co.il/feed/' },
 ];
 
 const TRASH_TITLE_PATTERNS = [
@@ -389,12 +390,10 @@ export async function runLiveCollect(): Promise<number> {
                   ? rawImageUrl
                   : undefined;
 
-              // Israeli feeds often tag local time as Z/GMT; strip fake UTC and force +02:00 (Israel)
               let pubDate: Date | null = null;
               const raw = entry.isoDate ?? entry.pubDate;
               if (raw) {
-                const stripped = raw.replace(/\s*(GMT|UTC|Z|\+00:?00)\s*/gi, '').trim();
-                pubDate = new Date(`${stripped} +02:00`);
+                pubDate = new Date(raw);
               }
               const finalDate = (pubDate && !Number.isNaN(pubDate.getTime())) ? pubDate : new Date();
               return {
