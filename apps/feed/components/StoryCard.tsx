@@ -48,8 +48,8 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
     return ordered;
   })();
 
-  const lastUpdated = story.lastActivityAt ?? story.updatedAt ?? story.createdAt;
-  const relativeTime = lastUpdated ? relativeTimeHe(lastUpdated) : '';
+  const storyTime = story.firstArticleAt ?? story.lastActivityAt ?? story.updatedAt ?? story.createdAt;
+  const relativeTime = storyTime ? relativeTimeHe(storyTime) : '';
 
   const handleOpen = () => {
     router.push(`/story/${story.id}`);
@@ -71,19 +71,20 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
       .map((line) => line.trim())
       .filter(Boolean)
       .slice(0, 3) || [];
+  const summaryPreview = summaryLines[0] ?? '';
 
   const isHero = variant === 'hero';
   const isCompact = variant === 'compact';
 
   const rootClassName = isCompact
     ? 'group flex flex-row items-center gap-4 bg-transparent border-none shadow-none hover:bg-white/5 p-2 rounded-xl cursor-pointer transition-colors duration-200'
-    : 'group relative flex flex-col cursor-pointer overflow-hidden rounded-2xl bg-gradient-to-b from-[#151515] to-[#050507] border border-white/5 hover:border-white/15 transition-all duration-300';
+    : `group relative flex cursor-pointer overflow-hidden rounded-2xl border border-white/5 hover:border-white/15 transition-all duration-300 ${
+        isHero ? 'h-72 md:h-80' : 'h-64 md:h-72'
+      }`;
 
   const imageWrapperClass = isCompact
     ? 'relative w-24 h-24 rounded-xl overflow-hidden shrink-0'
-    : isHero
-      ? 'relative w-full aspect-[21/9] md:h-72 overflow-hidden'
-      : 'relative w-full aspect-[16/9] h-48 overflow-hidden';
+    : 'absolute inset-0 w-full h-full';
 
   const headingClassName = isHero
     ? 'text-2xl md:text-3xl font-bold text-white leading-tight line-clamp-3'
@@ -91,10 +92,10 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
       ? 'text-sm font-medium text-white leading-snug line-clamp-2'
       : 'text-lg font-bold text-white leading-tight line-clamp-2';
 
-  const showSummary = !isCompact && summaryLines.length > 0;
+  const showSummaryPreview = !isCompact && !!summaryPreview;
 
   const metaRow = (
-    <div className="mt-2 flex flex-wrap items-center gap-2 justify-end">
+    <div className="flex flex-wrap items-center gap-2 justify-end">
       <div className="flex items-center shrink-0 [&>div+div]:-ms-2" dir="rtl">
         {domainsToShow.map((domain) => (
           <div
@@ -126,12 +127,41 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
     </div>
   );
 
-  const sourcesBadge =
-    sourceCount > 1 ? (
-      <span className="text-[10px] text-gray-400 bg-white/5 border border-white/10 px-2 py-0.5 rounded-full w-fit mb-2">
-        סוכם מ-{sourceCount} מקורות
-      </span>
-    ) : null;
+  if (isCompact) {
+    return (
+      <article
+        className={rootClassName}
+        role="button"
+        tabIndex={0}
+        onClick={handleOpen}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleOpen();
+          }
+        }}
+      >
+        <div className={imageWrapperClass}>
+          {primaryImageUrl && !imgError ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={primaryImageUrl}
+              alt=""
+              className="w-full h-full object-cover transition duration-500 group-hover:scale-105"
+              sizes="96px"
+              onError={() => setImgError(true)}
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-[#2A2A2A] via-[#1a1a1c] to-[#0a0a0c]" />
+          )}
+        </div>
+        <div className="flex-1 flex flex-col items-end text-right">
+          <h2 className={headingClassName}>{aiHeadline}</h2>
+          <div className="mt-2">{metaRow}</div>
+        </div>
+      </article>
+    );
+  }
 
   return (
     <article
@@ -146,7 +176,7 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
         }
       }}
     >
-      {/* Image */}
+      {/* Background image */}
       <div className={imageWrapperClass}>
         {primaryImageUrl && !imgError ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -166,29 +196,21 @@ export function StoryCard({ story, variant = 'standard' }: Props) {
         )}
       </div>
 
-      {/* Text content */}
+      {/* Gradient overlay for readability */}
       <div
-        className={
-          isCompact
-            ? 'flex-1 flex flex-col items-end text-right'
-            : 'flex flex-1 flex-col justify-between p-4 pt-5 gap-3 text-right'
-        }
-      >
-        <div className={isCompact ? 'flex flex-col items-end' : 'flex flex-col'}>
-          {sourcesBadge}
-          <h2 className={headingClassName}>{aiHeadline}</h2>
-          {showSummary && (
-            <ul className="mt-3 space-y-1 text-sm text-gray-200">
-              {summaryLines.map((line, idx) => (
-                <li key={idx} className="flex gap-2 justify-end">
-                  <span className="mt-[6px] h-[2px] w-4 rounded-full bg-gray-500" />
-                  <span className="flex-1">{line}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        {metaRow}
+        className="absolute inset-0 bg-gradient-to-t from-black via-black/80 to-transparent pointer-events-none"
+        aria-hidden
+      />
+
+      {/* Text + meta on image */}
+      <div className="absolute inset-x-0 bottom-0 p-4 pt-16 flex flex-col gap-3 text-right">
+        <h2 className={headingClassName}>{aiHeadline}</h2>
+        {showSummaryPreview && (
+          <p className="text-sm text-gray-100/90 line-clamp-2">
+            {summaryPreview}
+          </p>
+        )}
+        <div className="mt-1">{metaRow}</div>
       </div>
     </article>
   );

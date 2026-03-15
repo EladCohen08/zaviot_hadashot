@@ -16,10 +16,19 @@ import type { ArticleOutput } from './types';
 
 
 const RSS_TIMEOUT_MS = 8000;
+const MIVZAKIM_RSS_TIMEOUT_MS = 18_000;
 const CONCURRENCY = 10;
 const BACKOFF_AFTER_429_MS = 30_000;
 
 const rssParser = new Parser({ timeout: RSS_TIMEOUT_MS });
+
+/** Fix unescaped & in XML that cause "Invalid character in entity name" (e.g. TheMarker, some Israeli feeds). */
+function sanitizeXmlForParser(xml: string): string {
+  return xml.replace(
+    /&(?!(?:amp|lt|gt|apos|quot);|#\d+;|#x[0-9a-fA-F]+;)/gi,
+    '&amp;'
+  );
+}
 
 const topicSeeds: Record<string, string[]> = {
   'Military / Security': ['צה"ל', 'ביטחון', 'מלחמה', 'צבא', 'פיקוד', 'טרור', 'גבול', 'חטיבה', 'פעולה', 'מבצע'],
@@ -42,6 +51,16 @@ const TOPIC_URLS = [
   'https://news.google.com/rss/headlines/section/topic/SPORTS?hl=iw&gl=IL&ceid=IL:iw',
   'https://news.google.com/rss/headlines/section/topic/SCIENCE?hl=iw&gl=IL&ceid=IL:iw',
   'https://news.google.com/rss/headlines/section/topic/HEALTH?hl=iw&gl=IL&ceid=IL:iw',
+];
+
+const MIVZAKIM_FEEDS = [
+  { sourceName: 'Ynet', url: 'http://www.ynet.co.il/Integration/StoryRss1854.xml' },
+  { sourceName: 'Walla', url: 'https://rss.walla.co.il/feed/22' },
+  { sourceName: 'Maariv', url: 'https://www.maariv.co.il/Rss/RssMivzakim' },
+  { sourceName: 'Israel Hayom', url: 'https://www.israelhayom.co.il/rss' },
+  { sourceName: 'N12', url: 'https://storage.googleapis.com/mako-sitemaps/rssHomepage.xml' },
+  // Fallbacks when primary feed fails (500 / timeout / empty)
+  { sourceName: 'Ynet', url: 'http://www.ynet.co.il/Integration/StoryRss2.xml' },
 ];
 
 const DIRECT_RSS_FEEDS = [
@@ -121,7 +140,7 @@ function getLiveDateWindow(): DateRange {
 type FetchTask =
   | { type: 'search'; keyword: string; category: string; dateRange: DateRange }
   | { type: 'topic'; url: string }
-  | { type: 'direct'; url: string; sourceName: string };
+  | { type: 'direct'; url: string; sourceName: string; category?: string };
 
 function buildLivePermutation(): FetchTask[] {
   const dateWindow = getLiveDateWindow();
@@ -139,6 +158,15 @@ function buildLivePermutation(): FetchTask[] {
 
   for (const feed of DIRECT_RSS_FEEDS) {
     list.push({ type: 'direct', url: feed.url, sourceName: feed.sourceName });
+  }
+
+  for (const feed of MIVZAKIM_FEEDS) {
+    list.push({
+      type: 'direct',
+      url: feed.url,
+      sourceName: feed.sourceName,
+      category: 'Mivzak',
+    });
   }
   return list;
 }
@@ -168,6 +196,44 @@ async function fetchOneRss(url: string): Promise<ArticleOutput[]> {
     clearTimeout(timeoutId);
     if (err instanceof RateLimit429Error) throw err;
     return [];
+  }
+}
+
+type FetchDirectRssOptions = { timeoutMs?: number; referer?: string; isMivzakim?: boolean };
+
+async function fetchDirectRss(
+  url: string,
+  options: FetchDirectRssOptions = {}
+): Promise<Parser.Output<unknown>> {
+  const timeoutMs = options.timeoutMs ?? RSS_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers: Record<string, string> = {
+      'User-Agent': nextUserAgent(),
+      Accept: 'application/xml, text/xml, */*',
+    };
+    if (options.referer) headers['Referer'] = options.referer;
+    const res = await fetch(url, { signal: controller.signal, headers });
+    clearTimeout(timeoutId);
+    if (res.status === 429) throw new RateLimit429Error();
+    if (!res.ok) {
+      return { items: [] } as Parser.Output<unknown>;
+    }
+    let xml = await res.text();
+    // Force UTF-8 so parser doesn't choke on Ynet/Maariv (windows-1255)
+    xml = xml.replace(/encoding=["'](windows-1255|iso-8859-8)["']/gi, 'encoding="utf-8"');
+    xml = sanitizeXmlForParser(xml);
+
+    const parsed = await rssParser.parseString(xml);
+    return parsed as Parser.Output<unknown>;
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err instanceof RateLimit429Error) throw err;
+    if (!options.isMivzakim) {
+      console.error(`[fetchDirectRss] Failed ${url}:`, (err as Error).message);
+    }
+    throw err;
   }
 }
 
@@ -289,23 +355,59 @@ export async function runLiveCollect(): Promise<number> {
       limiter(async (): Promise<Array<ArticleOutput & { description?: string; category?: string }>> => {
         try {
           if (item.type === 'direct') {
-            const feed = await rssParser.parseURL(item.url);
+            const isMivzakim = item.category === 'Mivzak';
+            const opts: FetchDirectRssOptions = isMivzakim
+              ? { timeoutMs: MIVZAKIM_RSS_TIMEOUT_MS, isMivzakim: true }
+              : {};
+            if (isMivzakim && item.url.includes('ynet')) {
+              opts.referer = 'https://www.ynet.co.il/';
+            }
+            let feed: Parser.Output<unknown>;
+            try {
+              feed = await fetchDirectRss(item.url, opts);
+            } catch (err) {
+              if (isMivzakim) {
+                console.warn(
+                  `[Mivzakim] ${item.sourceName}: FAILED — ${(err as Error).message}`
+                );
+              }
+              feed = { items: [] } as Parser.Output<unknown>;
+            }
+            if (isMivzakim) {
+              const n = (feed.items ?? []).length;
+              console.log(`[Mivzakim] ${item.sourceName}: ${n} items`);
+            }
             const items = feed.items ?? [];
             return items.map((entry) => {
-              const pubDate = entry.isoDate ?? entry.pubDate ?? '';
               const enclosure = (entry as any).enclosure as { url?: string } | undefined;
               const rawDesc =
                 (entry.contentSnippet ?? (typeof entry.content === 'string' ? entry.content : '')).trim();
               const description = rawDesc ? rawDesc.slice(0, 2000) : undefined;
+              const rawImageUrl = enclosure?.url;
+              const imageUrl =
+                rawImageUrl && !/wallabust\.png|mivzakim_share\.png/i.test(rawImageUrl)
+                  ? rawImageUrl
+                  : undefined;
+
+              // Israeli feeds often tag local time as Z/GMT; strip fake UTC and force +02:00 (Israel)
+              let pubDate: Date | null = null;
+              const raw = entry.isoDate ?? entry.pubDate;
+              if (raw) {
+                const stripped = raw.replace(/\s*(GMT|UTC|Z|\+00:?00)\s*/gi, '').trim();
+                pubDate = new Date(`${stripped} +02:00`);
+              }
+              const finalDate = (pubDate && !Number.isNaN(pubDate.getTime())) ? pubDate : new Date();
               return {
                 title: entry.title ?? '',
                 link: entry.link ?? '',
-                pubDate,
+                pubDate: finalDate.toISOString(),
+                // also expose the Date object for downstream safety
+                publishedAt: finalDate,
                 lede: description ?? '',
                 source: item.sourceName,
                 description,
-                category: 'General',
-                imageUrl: enclosure?.url,
+                category: item.category ?? 'General',
+                imageUrl,
               };
             });
           }
@@ -401,6 +503,16 @@ export async function runLiveCollect(): Promise<number> {
     const uniqueBatch = [...uniqueByTitle.values()];
 
     let trashFiltered = 0;
+    const parsePubDate = (raw: string | undefined, fallback?: Date | null): Date | null => {
+      if (fallback && !Number.isNaN(fallback.getTime())) return fallback;
+      if (!raw) return null;
+      const dateStr =
+        raw.includes('+') || raw.includes('GMT')
+          ? raw
+          : `${raw} +02:00`;
+      const parsed = new Date(dateStr);
+      return Number.isNaN(parsed.getTime()) ? null : parsed;
+    };
     const toUpsert: Array<{
       url: string;
       title: string;
@@ -426,6 +538,9 @@ export async function runLiveCollect(): Promise<number> {
       const sourceId = sourceNameToDbId.get(sourceName);
       if (!sourceId) continue;
       const normTitle = normalizeTitle(a.title);
+      // Use actual publish time when available; fall back to fetch time so we never persist null.
+      const publishedAt =
+        parsePubDate(a.pubDate, (a as { publishedAt?: Date | null }).publishedAt ?? null) ?? new Date();
       const existingFromDb = existingTitleSource.get(normTitle);
       const existingFromRun = seenTitleSource.get(normTitle);
 
@@ -440,7 +555,7 @@ export async function runLiveCollect(): Promise<number> {
             title: a.title,
             description: (a as { description?: string }).description ?? null,
             top_image_url: (a as { imageUrl?: string }).imageUrl ?? null,
-            published_at: a.pubDate ? new Date(a.pubDate) : null,
+            published_at: publishedAt,
             source_id: sourceId,
             category: (a as { category?: string }).category ?? 'General',
             normTitle,
@@ -462,7 +577,7 @@ export async function runLiveCollect(): Promise<number> {
               title: a.title,
               description: (a as { description?: string }).description ?? null,
               top_image_url: (a as { imageUrl?: string }).imageUrl ?? null,
-              published_at: a.pubDate ? new Date(a.pubDate) : null,
+              published_at: publishedAt,
               source_id: sourceId,
               category: (a as { category?: string }).category ?? 'General',
               normTitle,
@@ -478,7 +593,7 @@ export async function runLiveCollect(): Promise<number> {
               title: a.title,
               description: (a as { description?: string }).description ?? null,
               top_image_url: (a as { imageUrl?: string }).imageUrl ?? null,
-              published_at: a.pubDate ? new Date(a.pubDate) : null,
+              published_at: publishedAt,
               source_id: sourceId,
               category: (a as { category?: string }).category ?? 'General',
               normTitle,
@@ -494,7 +609,7 @@ export async function runLiveCollect(): Promise<number> {
         title: a.title,
         description: (a as { description?: string }).description ?? null,
         top_image_url: (a as { imageUrl?: string }).imageUrl ?? null,
-        published_at: a.pubDate ? new Date(a.pubDate) : null,
+        published_at: publishedAt,
         source_id: sourceId,
         category: (a as { category?: string }).category ?? 'General',
         normTitle,
@@ -584,6 +699,27 @@ export async function runLiveCollect(): Promise<number> {
   console.log(`[live-collect] Done in ${duration}s | inserted: ${totalInserted}`);
   if (skippedDbDuplicates > 0) {
     console.log(`[live-collect] Skipped ${skippedDbDuplicates} title+source duplicates`);
+  }
+
+  // Log Mivzakim distribution by site (helps debug when only one site appears in flashes).
+  const since24hMivzak = new Date(Date.now() - 24 * 3_600_000);
+  const mivzakim = await prisma.article.findMany({
+    where: { category: 'Mivzak', published_at: { gte: since24hMivzak } },
+    select: { source_id: true, source: { select: { name: true } } },
+  });
+  const bySite = new Map<string, number>();
+  for (const a of mivzakim) {
+    const name = (a.source as { name?: string } | null)?.name ?? 'Unknown';
+    bySite.set(name, (bySite.get(name) ?? 0) + 1);
+  }
+  if (bySite.size > 0) {
+    const dist = [...bySite.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([site, count]) => `${site}: ${count}`)
+      .join(', ');
+    console.log(`[live-collect] Mivzakim distribution (last 24h): ${dist}`);
+  } else {
+    console.log(`[live-collect] Mivzakim distribution (last 24h): none`);
   }
 
   return totalInserted;

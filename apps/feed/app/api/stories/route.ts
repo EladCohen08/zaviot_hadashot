@@ -71,9 +71,16 @@ export async function GET(request: Request) {
         const filteredArticles = story.articles.filter(
           (a) => (a.source as { name?: string })?.name !== 'Google News'
         );
+        // Story time = time of the FIRST article (earliest published_at in the cluster).
+        const dates = filteredArticles
+          .map((a) => (a.published_at ? new Date(a.published_at).getTime() : NaN))
+          .filter((t) => !Number.isNaN(t));
+        const firstArticleAt =
+          dates.length > 0 ? new Date(Math.min(...dates)).toISOString() : undefined;
         return {
           ...story,
           articles: filteredArticles,
+          firstArticleAt,
         };
       })
       .filter((story) => {
@@ -87,6 +94,15 @@ export async function GET(request: Request) {
           )
         );
         return sourceKeys.size >= 2;
+      })
+      .sort((a, b) => {
+        // Order by first article time (newest first); fallback to lastActivityAt.
+        const ta = a.firstArticleAt ? new Date(a.firstArticleAt).getTime() : 0;
+        const tb = b.firstArticleAt ? new Date(b.firstArticleAt).getTime() : 0;
+        if (ta !== tb) return tb - ta;
+        return (
+          new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+        );
       });
 
     return NextResponse.json(cleaned);

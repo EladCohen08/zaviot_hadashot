@@ -23,5 +23,7 @@ export type Story = {
   updatedAt: string;
   /** Last activity on the story cluster (used for "last updated" in UI). */
   lastActivityAt?: string;
+  /** Time of the first article in the story (earliest published_at). Used for story time in UI. */
+  firstArticleAt?: string;
   articles: Article[];
 };

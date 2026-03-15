@@ -303,7 +303,7 @@ async function main(): Promise<void> {
         toInsert.push({
           url: normUrl,
           title: a.title,
-          published_at: a.pubDate ? new Date(a.pubDate) : null,
+          published_at: a.pubDate ? new Date(a.pubDate) : new Date(),
           source_id: sourceId,
           category: (a as { category?: string }).category ?? 'General',
         });

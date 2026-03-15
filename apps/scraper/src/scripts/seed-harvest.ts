@@ -354,7 +354,7 @@ async function main(): Promise<void> {
         return {
           url: article.link,
           title: article.title,
-          published_at: article.pubDate ? new Date(article.pubDate) : null,
+          published_at: article.pubDate ? new Date(article.pubDate) : new Date(),
           source_id: sourceId,
           category,
         };

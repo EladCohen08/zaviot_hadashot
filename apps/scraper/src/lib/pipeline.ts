@@ -90,7 +90,7 @@ export async function saveArticlesToDb(
     data: newArticles.map((a) => ({
       url: a.link,
       title: a.title,
-      published_at: a.pubDate ? new Date(a.pubDate) : null,
+      published_at: a.pubDate ? new Date(a.pubDate) : new Date(),
       source_id: sourceId,
       category: a.topic ?? null,
       top_image_url: (a as { imageUrl?: string }).imageUrl ?? null,

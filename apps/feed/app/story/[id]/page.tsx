@@ -77,6 +77,12 @@ export default async function StoryPage({ params }: { params: { id: string } }) 
         .replace('w_300', 'w_1200')
     : 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=1600&q=85&auto=format&fit=crop';
   const sourceCount = distinctSourceCount(story.articles);
+  const firstArticleAt = (() => {
+    const dates = story.articles
+      .map((a) => (a.published_at ? new Date(a.published_at).getTime() : NaN))
+      .filter((t) => !Number.isNaN(t));
+    return dates.length > 0 ? new Date(Math.min(...dates)) : new Date(story.createdAt);
+  })();
 
   return (
     <div className="min-h-screen bg-[#121212] text-gray-100">
@@ -116,7 +122,7 @@ export default async function StoryPage({ params }: { params: { id: string } }) 
                   {story.title || primary.title}
                 </h1>
                 <p className="mt-2 text-xs text-white/70">
-                  {new Date(story.createdAt).toLocaleString('he-IL', {
+                  {firstArticleAt.toLocaleString('he-IL', {
                     day: 'numeric',
                     month: 'short',
                     hour: '2-digit',
