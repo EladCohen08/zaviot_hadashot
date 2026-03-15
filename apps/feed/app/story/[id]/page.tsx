@@ -1,9 +1,8 @@
-import Link from 'next/link';
-import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { prisma } from '@zaviot/db';
 import type { Story as PrismaStory, Article as PrismaArticle, Source as PrismaSource } from '@zaviot/db';
 import { getDomainForFavicon } from '@/lib/source-domains';
+import { StoryPageHeader } from '@/components/StoryPageHeader';
 
 type StoryWithArticles = PrismaStory & {
   articles: (PrismaArticle & { source: PrismaSource })[];
@@ -93,27 +92,8 @@ export default async function StoryPage({ params }: { params: { id: string } }) 
 
   return (
     <div className="min-h-screen bg-[#121212] text-gray-100">
+      <StoryPageHeader />
       <div className="mx-auto max-w-7xl px-4 py-6">
-        <header className="mb-6 flex items-center justify-between gap-4 border-b border-gray-800 pb-4">
-          <Link href="/" className="block leading-none bg-transparent border-0 p-0">
-            <Image
-              src="/transparent2.png"
-              alt="Zaviot"
-              width={120}
-              height={36}
-              className="object-contain"
-              style={{ height: 36, width: 'auto' }}
-              unoptimized
-            />
-          </Link>
-          <Link
-            href="/"
-            className="text-sm text-gray-400 hover:text-gray-200 transition"
-          >
-            ← חזרה לפיד
-          </Link>
-        </header>
-
         <main className="grid gap-6 md:grid-cols-[2fr,1.4fr] items-start">
           <section className="overflow-hidden rounded-3xl border border-gray-800 bg-[#1E1E1E] shadow-xl">
             <div className="relative aspect-[16/7] w-full overflow-hidden bg-surface-100">

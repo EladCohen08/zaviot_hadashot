@@ -239,7 +239,7 @@ export function Mivzakim() {
 
   const filterPill = (
     <div className="flex items-center gap-2 bg-[#1a1a1e] border border-gray-800 rounded-full shrink-0" dir="rtl" style={{ padding: '4px 12px' }}>
-      <span className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em] shrink-0">סנן לפי מקור</span>
+      <span className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em] shrink-0">סינון לפי מקור</span>
       <div
         className="flex overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none]"
         style={{ gap: 8, maxWidth: 200, scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}

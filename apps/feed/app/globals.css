@@ -9,10 +9,12 @@
 @layer base {
   html {
     @apply antialiased;
+    overflow: visible;
   }
   body {
     @apply bg-[#0A0A0A] text-zinc-200;
     font-family: var(--font-heebo);
+    overflow: visible;
   }
 }
 

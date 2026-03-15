@@ -17,7 +17,7 @@ export default function RootLayout({
       <head>
         <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@200;300;400;500;600&display=swap" rel="stylesheet" />
       </head>
-      <body className="min-h-screen text-zinc-200 dir-rtl bg-[#0A0A0A]">
+      <body className="min-h-screen overflow-visible text-zinc-200 dir-rtl bg-[#0A0A0A]">
         <SplashScreen />
         {children}
       </body>

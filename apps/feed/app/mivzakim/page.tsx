@@ -176,23 +176,72 @@ export default function MivzakimPage() {
     return () => observer.disconnect();
   }, [byDay.sortedKeys, filtered.length]);
 
-  const radarLabel =
-    activeDateKey && byDay.map.has(activeDateKey)
-      ? getDateHeaderLabelShort(byDay.map.get(activeDateKey)?.[0]?.published_at ?? null)
-      : byDay.sortedKeys[0]
-        ? getDateHeaderLabelShort(byDay.map.get(byDay.sortedKeys[0])?.[0]?.published_at ?? null)
-        : 'היום';
-
   const todayKey = TODAY_KEY();
   const yesterdayDate = new Date();
   yesterdayDate.setDate(yesterdayDate.getDate() - 1);
   const yesterdayKey = yesterdayDate.toLocaleDateString('en-CA', { timeZone: TZ });
-  const pillLabel =
-    activeDateKey === todayKey
-      ? 'היום'
-      : activeDateKey === yesterdayKey
-        ? 'אתמול'
-        : radarLabel;
+
+  const pillLabel = useMemo(() => {
+    if (!activeDateKey) {
+      if (!byDay.sortedKeys[0]) return 'היום';
+      return getDateHeaderLabelShort(byDay.map.get(byDay.sortedKeys[0])?.[0]?.published_at ?? null);
+    }
+    if (activeDateKey === todayKey) return 'היום';
+    if (activeDateKey === yesterdayKey) return 'אתמול';
+    return getDateHeaderLabelShort(byDay.map.get(activeDateKey)?.[0]?.published_at ?? null);
+  }, [activeDateKey, todayKey, yesterdayKey, byDay]);
+
+  const filterBar = !loading && !error && articles.length > 0 && byDay.sortedKeys.length > 0 ? (
+    <div
+      style={{
+        border: '1px solid #1f2937',
+        borderRadius: 12,
+        padding: '8px 16px',
+        background: 'rgba(13,13,15,0.95)',
+        direction: 'ltr',
+        display: 'grid',
+        gridTemplateColumns: '1fr auto 1fr',
+        alignItems: 'center',
+        gap: 16,
+      }}
+    >
+      {/* Column 1 left: סינון לפי מקור */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifySelf: 'start', direction: 'rtl', background: '#1a1a1e', border: '1px solid #374151', borderRadius: 999, padding: '4px 12px' }}>
+        <span style={{ fontSize: 13, fontWeight: 500, color: '#d1d5db', whiteSpace: 'nowrap' }}>סינון לפי מקור</span>
+        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', maxWidth: 160, scrollbarWidth: 'none' } as React.CSSProperties}>
+          {sources.map((src) => {
+            const isSelected = selectedSourceIds.has(src.key);
+            const hasSelection = selectedSourceIds.size > 0;
+            return (
+              <button key={src.key} type="button" onClick={() => toggleSource(src.key)} title={src.name}
+                style={{ flexShrink: 0, borderRadius: '50%', padding: 2, cursor: 'pointer', background: 'none', border: 'none', opacity: hasSelection ? (isSelected ? 1 : 0.4) : 0.9, transform: hasSelection ? (isSelected ? 'scale(1.15)' : 'scale(0.9)') : 'scale(1)', transition: 'all 0.3s ease' }}
+                aria-pressed={isSelected} aria-label={src.name}>
+                <span style={{ display: 'block', width: 24, height: 24, borderRadius: '50%', overflow: 'hidden' }}>
+                  <img src={FAVICON_URL(src.domain, 128)} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} width={24} height={24} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {selectedSourceIds.size > 0 && (
+          <button type="button" onClick={clearFilters}
+            style={{ border: '1px solid #374151', borderRadius: 6, padding: '2px 10px', fontSize: 12, color: '#9ca3af', background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            נקה
+          </button>
+        )}
+      </div>
+
+      {/* Column 2 center: כל המבזקים */}
+      <h1 style={{ fontSize: 13, fontWeight: 500, color: '#d1d5db', letterSpacing: '0.05em', textAlign: 'center', whiteSpace: 'nowrap', direction: 'rtl', margin: 0 }}>
+        כל המבזקים
+      </h1>
+
+      {/* Column 3 right: היום/אתמול */}
+      <span style={{ justifySelf: 'end', fontSize: 12, fontWeight: 500, color: '#f3f4f6', background: '#1f2937', borderRadius: 8, padding: '6px 16px', whiteSpace: 'nowrap', direction: 'rtl' }} aria-live="polite">
+        {pillLabel}
+      </span>
+    </div>
+  ) : undefined;
 
   return (
     <div className="min-h-screen bg-[#0A0A0A]" dir="rtl">
@@ -201,130 +250,8 @@ export default function MivzakimPage() {
         onSearchChange={setSearch}
         searchPlaceholder="חפש מבזק או מקור..."
         searchAriaLabel="חיפוש מבזקים"
-        expandableSearch
+        bottomSlot={filterBar}
       />
-
-      {!loading && !error && articles.length > 0 && byDay.sortedKeys.length > 0 && (
-        <div className="mx-auto max-w-3xl w-full px-4 pt-3 pb-2">
-          <div
-            style={{
-              position: 'sticky',
-              top: 72,
-              zIndex: 20,
-              border: '1px solid #1f2937',
-              borderRadius: 12,
-              padding: '8px 16px',
-              background: 'rgba(13,13,15,0.85)',
-              backdropFilter: 'blur(8px)',
-              direction: 'ltr',
-              display: 'grid',
-              gridTemplateColumns: '1fr auto 1fr',
-              alignItems: 'center',
-              gap: 16,
-            }}
-          >
-            {/* Column 1 (leftmost on screen = סנן לפי מקור) */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                justifySelf: 'start',
-                direction: 'rtl',
-                background: '#1a1a1e',
-                border: '1px solid #374151',
-                borderRadius: 999,
-                padding: '4px 12px',
-              }}
-            >
-              <span style={{ fontSize: 13, fontWeight: 500, color: '#d1d5db', whiteSpace: 'nowrap' }}>
-                סנן לפי מקור
-              </span>
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  overflowX: 'auto',
-                  maxWidth: 160,
-                  scrollbarWidth: 'none',
-                  WebkitOverflowScrolling: 'touch',
-                } as React.CSSProperties}
-              >
-                {sources.map((src) => {
-                  const isSelected = selectedSourceIds.has(src.key);
-                  const hasSelection = selectedSourceIds.size > 0;
-                  return (
-                    <button
-                      key={src.key}
-                      type="button"
-                      onClick={() => toggleSource(src.key)}
-                      title={src.name}
-                      style={{
-                        flexShrink: 0,
-                        borderRadius: '50%',
-                        padding: 2,
-                        cursor: 'pointer',
-                        background: 'none',
-                        border: 'none',
-                        opacity: hasSelection ? (isSelected ? 1 : 0.4) : 0.9,
-                        transform: hasSelection ? (isSelected ? 'scale(1.15)' : 'scale(0.9)') : 'scale(1)',
-                        transition: 'all 0.3s ease',
-                      }}
-                      aria-pressed={isSelected}
-                      aria-label={src.name}
-                    >
-                      <span style={{ display: 'block', width: 24, height: 24, borderRadius: '50%', overflow: 'hidden' }}>
-                        <img src={FAVICON_URL(src.domain, 128)} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} width={24} height={24} />
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              {selectedSourceIds.size > 0 && (
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  style={{
-                    border: '1px solid #374151',
-                    borderRadius: 6,
-                    padding: '2px 10px',
-                    fontSize: 12,
-                    color: '#9ca3af',
-                    background: 'transparent',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  נקה
-                </button>
-              )}
-            </div>
-
-            {/* Column 2 (center = כל המבזקים) */}
-            <h1 style={{ fontSize: 13, fontWeight: 500, color: '#d1d5db', letterSpacing: '0.05em', textAlign: 'center', whiteSpace: 'nowrap', direction: 'rtl' }}>
-              כל המבזקים
-            </h1>
-
-            {/* Column 3 (rightmost on screen = היום/אתמול pill) */}
-            <span
-              style={{
-                justifySelf: 'end',
-                fontSize: 12,
-                fontWeight: 500,
-                color: '#f3f4f6',
-                background: '#1f2937',
-                borderRadius: 8,
-                padding: '6px 16px',
-                whiteSpace: 'nowrap',
-                direction: 'rtl',
-              }}
-              aria-live="polite"
-            >
-              {pillLabel}
-            </span>
-          </div>
-        </div>
-      )}
 
       {(!articles.length || loading || error) && (
         <div className="mx-auto max-w-3xl w-full px-4 pt-4">
@@ -332,7 +259,7 @@ export default function MivzakimPage() {
         </div>
       )}
 
-      <main className="mx-auto max-w-3xl w-full px-4 pt-2 pb-6" dir="rtl">
+      <main className="mx-auto max-w-3xl w-full px-4 pt-4 pb-6" dir="rtl">
         <div>
           {loading && (
             <div className="space-y-3">
@@ -341,28 +268,18 @@ export default function MivzakimPage() {
               ))}
             </div>
           )}
-
-          {error && (
-            <p className="text-sm text-red-400/90 text-right py-4">{error}</p>
-          )}
-
+          {error && <p className="text-sm text-red-400/90 text-right py-4">{error}</p>}
           {!loading && !error && articles.length === 0 && (
             <p className="text-sm text-zinc-500 text-right py-4">אין מבזקים זמינים.</p>
           )}
-
           {!loading && !error && articles.length > 0 && (
             <div className="space-y-8">
               {filtered.length === 0 ? (
                 <p className="text-sm text-zinc-500 text-right py-4">
-                  {selectedSourceIds.size > 0 || search.trim()
-                    ? 'אין תוצאות לפי הסינון או החיפוש.'
-                    : 'אין מבזקים.'}
+                  {selectedSourceIds.size > 0 || search.trim() ? 'אין תוצאות לפי הסינון או החיפוש.' : 'אין מבזקים.'}
                 </p>
               ) : (
-                <div
-                  className="rounded-xl overflow-hidden"
-                  style={{ border: '1px solid #1f2937', padding: '0 16px', background: '#0d0d0f' }}
-                >
+                <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #1f2937', padding: '0 16px', background: '#0d0d0f' }}>
                   {(() => {
                     let rowIndex = 0;
                     const totalRows = filtered.length;
@@ -371,16 +288,9 @@ export default function MivzakimPage() {
                       const headerLabel = getDateHeaderLabelShort(items[0]?.published_at ?? null);
                       const isToday = dateKey === TODAY_KEY();
                       return (
-                        <section
-                          key={dateKey}
-                          id={dateKey}
-                          data-date={dateKey}
-                          className="date-section pt-4 first:pt-2"
-                        >
+                        <section key={dateKey} id={dateKey} data-date={dateKey} className="date-section pt-4 first:pt-2">
                           {!isToday && (
-                            <div className="w-full text-center py-6 text-xs font-medium text-[#6b7280] bg-transparent">
-                              {headerLabel}
-                            </div>
+                            <div className="w-full text-center py-6 text-xs font-medium text-[#6b7280]">{headerLabel}</div>
                           )}
                           <ul className="space-y-0">
                             {items.map((article) => {
@@ -390,26 +300,13 @@ export default function MivzakimPage() {
                               const favicon = domain ? FAVICON_URL(domain) : null;
                               return (
                                 <li key={article.id}>
-                                  <a
-                                    href={article.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                  <a href={article.url} target="_blank" rel="noopener noreferrer"
                                     className={`group flex flex-row items-center gap-3 w-full cursor-pointer transition-colors hover:opacity-90 ${!isLast ? 'border-b border-[#1a1a1e]' : ''}`}
-                                    style={{ padding: '10px 0' }}
-                                    dir="rtl"
-                                  >
-                                    <span
-                                      className="shrink-0 tabular-nums"
-                                      style={{ fontSize: 12, color: '#4b5563', fontFamily: 'Heebo' }}
-                                      dir="ltr"
-                                      aria-hidden
-                                    >
+                                    style={{ padding: '10px 0' }} dir="rtl">
+                                    <span className="shrink-0 tabular-nums" style={{ fontSize: 12, color: '#4b5563', fontFamily: 'Heebo' }} dir="ltr" aria-hidden>
                                       {formatTime(article.published_at, article.source?.name)}
                                     </span>
-                                    <span
-                                      className="flex-1 min-w-0 text-right truncate leading-[1.5]"
-                                      style={{ fontSize: 14, color: '#e5e7eb', fontWeight: 400, fontFamily: 'Heebo' }}
-                                    >
+                                    <span className="flex-1 min-w-0 text-right truncate leading-[1.5]" style={{ fontSize: 14, color: '#e5e7eb', fontWeight: 400, fontFamily: 'Heebo' }}>
                                       {article.title}
                                     </span>
                                     {favicon ? (
