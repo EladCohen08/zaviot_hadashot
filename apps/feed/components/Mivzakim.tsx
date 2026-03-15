@@ -167,19 +167,41 @@ export function Mivzakim() {
 
   const Shell = ({ children, filterPill }: { children: ReactNode; filterPill: ReactNode }) => (
     <section
-      className="max-w-3xl mx-auto w-full px-4 rounded-2xl border border-white/5 bg-white/[0.02] p-4 overflow-hidden"
+      className="max-w-3xl mx-auto w-full px-4 overflow-hidden"
       dir="rtl"
     >
-      <div className="flex justify-between items-center mb-3 gap-3">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-          <h2 className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em]">
-            מבזקים
-          </h2>
+      <div
+        className="rounded-xl overflow-hidden"
+        style={{ border: '1px solid #1f2937', background: '#0d0d0f', padding: '16px' }}
+      >
+        <div
+          className="flex justify-between items-center gap-3"
+          style={{ borderBottom: '1px solid #1f2937', marginBottom: 4, paddingBottom: 8 }}
+        >
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            <h2 className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em]">
+              מבזקים
+            </h2>
+          </div>
+          {filterPill}
         </div>
-        {filterPill}
+        <div>
+          {children}
+        </div>
+        <div
+          className="text-center"
+          style={{ paddingTop: 12, borderTop: '1px solid #1a1a1e', marginTop: 8 }}
+          dir="rtl"
+        >
+          <Link
+            href="/mivzakim"
+            className="text-[13px] font-medium text-[#9ca3af] tracking-[0.03em] hover:text-[#d1d5db] transition-colors"
+          >
+            <span aria-hidden>←</span> לכל המבזקים
+          </Link>
+        </div>
       </div>
-      {children}
     </section>
   );
 
@@ -216,10 +238,12 @@ export function Mivzakim() {
   }
 
   const filterPill = (
-    <div className="flex items-center gap-2 bg-[#1a1a1e] border border-gray-800 rounded-lg px-2.5 py-1 shrink-0" dir="rtl">
+    <div className="flex items-center gap-2 bg-[#1a1a1e] border border-gray-800 rounded-full shrink-0" dir="rtl" style={{ padding: '4px 12px' }}>
       <span className="text-[13px] font-medium text-[#d1d5db] tracking-[0.05em] shrink-0">סנן לפי מקור</span>
-      {/* Scrollable logos — gap-1.5, py-2 px-1 to avoid clipping scaled icons */}
-      <div className="flex items-center gap-1.5 overflow-x-auto max-w-[120px] sm:max-w-[200px] scrollbar-hide py-2 px-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+      <div
+        className="flex overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none]"
+        style={{ gap: 8, maxWidth: 200, scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}
+      >
         {sources.map((src) => {
           const isSelected = selectedSourceIds.has(src.key);
           const hasSelection = selectedSourceIds.size > 0;
@@ -269,10 +293,13 @@ export function Mivzakim() {
     </div>
   );
 
+  const totalRows = filteredFlashes.length;
+  let rowIndex = 0;
+
   return (
     <Shell filterPill={filterPill}>
       <div className="relative" dir="rtl">
-        <div className="max-h-[350px] overflow-y-auto ps-1 space-y-4 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-zinc-700/80 scrollbar-hide [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
+        <div className="max-h-[350px] overflow-y-auto ps-1 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-zinc-700/80 scrollbar-hide [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
           {filteredFlashes.length === 0 && selectedSourceIds.size > 0 ? (
             <p className="text-sm text-zinc-500 text-right py-4">
               אין מבזקים למקורות שנבחרו.
@@ -282,8 +309,11 @@ export function Mivzakim() {
             const items = byDay.map.get(dateKey) ?? [];
             return (
               <section key={dateKey}>
-                <div className="space-y-2" dir="rtl">
+                <div className="space-y-0" dir="rtl">
                   {items.map((article) => {
+                    const isFirst = rowIndex === 0;
+                    const isLast = rowIndex === totalRows - 1;
+                    rowIndex++;
                     const time = formatTime(article.published_at);
                     const domain = getDomainForFavicon(article.source, article.url);
                     const favicon = domain ? buildFaviconUrl(domain, 64) : null;
@@ -294,12 +324,29 @@ export function Mivzakim() {
                         href={article.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="group flex flex-row items-center gap-0 w-full bg-white/[0.02] hover:bg-white/[0.05] border border-white/5 rounded-xl px-3 py-2.5 transition-all cursor-pointer active:scale-[0.99]"
+                        className={`group flex flex-row items-center gap-3 w-full cursor-pointer py-2.5 transition-colors hover:opacity-90 ${!isLast ? 'border-b border-[#1a1a1e]' : ''}`}
+                        style={{ padding: '10px 0' }}
                         dir="rtl"
                       >
-                        {/* Right: source logo */}
+                        {/* Right (RTL start): timestamp */}
+                        <span
+                          className="shrink-0 tabular-nums"
+                          style={{ fontSize: 12, color: '#4b5563', fontFamily: 'Heebo' }}
+                          dir="ltr"
+                          aria-hidden
+                        >
+                          {time}
+                        </span>
+                        {/* Center: title */}
+                        <p
+                          className="flex-1 min-w-0 text-right line-clamp-2 leading-[1.5]"
+                          style={{ fontSize: 14, color: '#e5e7eb', fontWeight: 400, fontFamily: 'Heebo' }}
+                        >
+                          {article.title}
+                        </p>
+                        {/* Left (RTL end): source favicon */}
                         {favicon ? (
-                          <span className="w-5 h-5 flex-shrink-0 rounded-md overflow-hidden bg-white/5">
+                          <span className="w-5 h-5 flex-shrink-0 overflow-hidden">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={favicon}
@@ -310,20 +357,8 @@ export function Mivzakim() {
                             />
                           </span>
                         ) : (
-                          <div className="w-5 h-5 flex-shrink-0 rounded-md bg-white/5" />
+                          <div className="w-5 h-5 flex-shrink-0" />
                         )}
-                        {/* Time next to logo */}
-                        <span
-                          className="text-[12px] font-normal text-[#9ca3af] shrink-0 mx-2 tabular-nums"
-                          dir="ltr"
-                          aria-hidden
-                        >
-                          {time}
-                        </span>
-                        {/* Text: flex-grow, can truncate */}
-                        <p className="flex-1 min-w-0 text-right text-[14px] font-normal text-[#e5e7eb] leading-[1.5] line-clamp-2">
-                          {article.title}
-                        </p>
                       </a>
                     );
                   })}
@@ -334,14 +369,6 @@ export function Mivzakim() {
           )}
         </div>
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0A0A0A]/95 via-[#0A0A0A]/40 to-transparent" />
-      </div>
-      <div className="mt-3 pt-3 border-t border-white/5 text-center" dir="rtl">
-        <Link
-          href="/mivzakim"
-          className="text-[13px] font-medium text-[#9ca3af] tracking-[0.03em] hover:text-[#d1d5db] transition-colors"
-        >
-          <span aria-hidden>←</span> לכל המבזקים
-        </Link>
       </div>
     </Shell>
   );
