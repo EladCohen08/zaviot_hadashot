@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { prisma } from '@zaviot/db';
 import type { Story as PrismaStory, Article as PrismaArticle, Source as PrismaSource } from '@zaviot/db';
@@ -88,13 +89,16 @@ export default async function StoryPage({ params }: { params: { id: string } }) 
     <div className="min-h-screen bg-[#121212] text-gray-100">
       <div className="mx-auto max-w-7xl px-4 py-6">
         <header className="mb-6 flex items-center justify-between gap-4 border-b border-gray-800 pb-4">
-          <Link href="/" className="flex items-baseline gap-2">
-            <span className="text-xl font-extrabold tracking-tight text-white">
-              Zaviot
-            </span>
-            <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs font-medium text-gray-100 border border-white/10">
-              News
-            </span>
+          <Link href="/" className="block leading-none bg-transparent border-0 p-0">
+            <Image
+              src="/transparent2.png"
+              alt="Zaviot"
+              width={120}
+              height={36}
+              className="object-contain"
+              style={{ height: 36, width: 'auto' }}
+              unoptimized
+            />
           </Link>
           <Link
             href="/"

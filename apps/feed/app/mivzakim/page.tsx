@@ -6,6 +6,8 @@ import type { Article } from '@/app/types';
 import { getDomainForFavicon } from '@/lib/source-domains';
 
 const TZ = 'Asia/Jerusalem';
+const TODAY_KEY = () =>
+  new Date().toLocaleDateString('en-CA', { timeZone: TZ });
 const FAVICON_URL = (domain: string, sz = 64) =>
   `https://www.google.com/s2/favicons?domain=${domain}&sz=${sz}`;
 
@@ -68,7 +70,7 @@ export default function MivzakimPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedSourceIds, setSelectedSourceIds] = useState<Set<string>>(new Set());
-  const [activeDate, setActiveDate] = useState<string | null>(null);
+  const [activeDateKey, setActiveDateKey] = useState<string>('');
 
   useEffect(() => {
     fetch('/api/flashes')
@@ -146,45 +148,48 @@ export default function MivzakimPage() {
 
   const clearFilters = useCallback(() => setSelectedSourceIds(new Set()), []);
 
+  // Default active date to first (most recent) day before any scroll
   useEffect(() => {
-    if (byDay.sortedKeys.length > 0) setActiveDate(byDay.sortedKeys[0]);
-  }, [byDay.sortedKeys]);
+    if (byDay.sortedKeys.length > 0 && !activeDateKey) setActiveDateKey(byDay.sortedKeys[0]);
+  }, [byDay.sortedKeys, activeDateKey]);
 
-  // Scroll spy: update activeDate so the fixed pill shows the current section's date
+  // IntersectionObserver: update date when a section's header would hit the sticky bar
+  const RADAR_BAR_TRIGGER_PX = 56;
   useEffect(() => {
     if (byDay.sortedKeys.length === 0) return;
-    const PILL_TOP = 160;
-    const onScroll = () => {
-      const sections = document.querySelectorAll<HTMLElement>('section[data-date-key]');
-      if (sections.length === 0) return;
-      const candidates = [...sections].filter((s) => {
-        const r = s.getBoundingClientRect();
-        return r.top <= PILL_TOP && r.bottom > PILL_TOP;
-      });
-      if (candidates.length > 0) {
-        const topmost = candidates.sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0];
-        setActiveDate(topmost.dataset.dateKey ?? null);
-      } else {
-        const sorted = [...sections].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-        const firstVisible = sorted.find((s) => s.getBoundingClientRect().bottom > 0);
-        setActiveDate((firstVisible?.dataset.dateKey ?? sorted[0]?.dataset.dateKey) ?? byDay.sortedKeys[0]);
+    const sections = document.querySelectorAll<HTMLElement>('section.date-section[data-date]');
+    if (sections.length === 0) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((e) => e.isIntersecting);
+        if (visible.length === 0) return;
+        const topmost = visible.sort(
+          (a, b) =>
+            (a.boundingClientRect?.top ?? 0) - (b.boundingClientRect?.top ?? 0)
+        )[0];
+        const key = (topmost.target as HTMLElement).dataset.date ?? '';
+        if (key) setActiveDateKey(key);
+      },
+      {
+        root: null,
+        rootMargin: `-${RADAR_BAR_TRIGGER_PX}px 0px -80% 0px`,
+        threshold: 0,
       }
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [byDay.sortedKeys, byDay.map]);
+    );
+    sections.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [byDay.sortedKeys, filtered.length]);
 
-  const fixedPillLabel =
-    activeDate && byDay.map.has(activeDate)
-      ? getDateHeaderLabelShort(byDay.map.get(activeDate)?.[0]?.published_at ?? null)
+  const radarLabel =
+    activeDateKey && byDay.map.has(activeDateKey)
+      ? getDateHeaderLabelShort(byDay.map.get(activeDateKey)?.[0]?.published_at ?? null)
       : byDay.sortedKeys[0]
         ? getDateHeaderLabelShort(byDay.map.get(byDay.sortedKeys[0])?.[0]?.published_at ?? null)
-        : '—';
+        : 'היום';
 
   return (
     <div className="min-h-screen bg-[#0A0A0A]" dir="rtl">
-      <header className="sticky top-0 z-10 border-b border-white/5 bg-[#0A0A0A]/90 backdrop-blur-md" dir="rtl">
+      <header className="border-b border-white/5 bg-[#0A0A0A]" dir="rtl">
         <div className="mx-auto max-w-3xl w-full px-4 py-4 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <Link
@@ -207,69 +212,77 @@ export default function MivzakimPage() {
             aria-label="חיפוש מבזקים"
             dir="rtl"
           />
-          {/* סנן לפי מקור: single-line label, scrollable logos, נקה — RTL; justify-start = right-align in RTL */}
-          <div className="flex justify-start" dir="rtl">
-            <div className="flex items-center gap-2 bg-[#1A1A1A] rounded-full px-2.5 py-1 shrink-0">
-              <span className="text-xs font-medium text-zinc-400 shrink-0">סנן לפי מקור</span>
-              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[120px] sm:max-w-[200px] scrollbar-hide py-2 px-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-                {sources.map((src) => {
-                  const isSelected = selectedSourceIds.has(src.key);
-                  const hasSelection = selectedSourceIds.size > 0;
-                  return (
-                    <button
-                      key={src.key}
-                      type="button"
-                      onClick={() => toggleSource(src.key)}
-                      title={src.name}
-                      className={`
-                        flex-shrink-0 rounded-full p-0.5 transition-all duration-300 ease-out cursor-pointer
-                        ${hasSelection
-                          ? isSelected
-                            ? 'scale-[1.15] opacity-100 shadow-sm z-10'
-                            : 'scale-90 opacity-40 grayscale hover:opacity-80 hover:grayscale-0 hover:scale-100'
-                          : 'opacity-90 hover:opacity-100'
-                        }
-                      `}
-                      aria-pressed={isSelected}
-                      aria-label={`${src.name} ${isSelected ? 'פעיל' : 'לא פעיל'}`}
-                    >
-                      <span className="block w-6 h-6 rounded-full overflow-hidden bg-white/5">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={FAVICON_URL(src.domain, 128)}
-                          alt=""
-                          className="h-full w-full object-contain"
-                          width={24}
-                          height={24}
-                        />
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              {selectedSourceIds.size > 0 && (
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  className="text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/5 px-3 py-1.5 rounded-full transition-colors shrink-0"
-                  aria-label="נקה סינון"
-                >
-                  נקה
-                </button>
-              )}
-            </div>
-          </div>
         </div>
       </header>
 
-      {/* Fixed "radar" date pill — stays put, text updates via scroll spy */}
+      {/* Unified Radar Bar (HUD): full-width frosted bar; date pill dead center in viewport */}
       {!loading && !error && articles.length > 0 && byDay.sortedKeys.length > 0 && (
-        <div
-          className="fixed top-[140px] left-1/2 -translate-x-1/2 z-30 bg-[#1A1A1A] text-zinc-200 text-xs px-5 py-1.5 rounded-full font-medium border border-white/5 shadow-md transition-all pointer-events-none"
-          dir="rtl"
-          aria-live="polite"
-        >
-          {fixedPillLabel}
+        <div className="sticky top-0 z-40 relative w-full min-h-[56px] bg-[#0A0A0A]/90 backdrop-blur-md border-b border-white/5 mb-4">
+          {/* Date pill: absolute so perfectly centered in viewport regardless of filter width */}
+          <span
+            className="absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 bg-[#1A1A1A] text-zinc-300 text-xs font-medium leading-none px-4 py-2 rounded-full border border-white/5 shadow-sm h-9 flex items-center box-border pointer-events-none"
+            aria-live="polite"
+          >
+            {radarLabel}
+          </span>
+          <div className="grid grid-cols-3 items-center max-w-3xl mx-auto w-full px-4 py-3.5 min-h-[56px]" dir="rtl">
+            {/* Right (RTL col 1): Filter pill — סנן לפי מקור | logos | נקה (inside pill, to the left of logos when active) */}
+            <div className="flex items-center justify-start min-h-9">
+              <div className="flex items-center gap-2.5 bg-[#1A1A1A] text-zinc-300 text-xs leading-none rounded-full pl-3 pr-3 py-2 border border-white/5 shadow-sm min-h-9 box-border">
+                <span className="font-medium text-zinc-400 shrink-0 leading-none">סנן לפי מקור</span>
+                <div className="flex items-center gap-1.5 overflow-x-auto max-w-[140px] sm:max-w-[220px] scrollbar-hide py-0.5 px-0.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                  {sources.map((src) => {
+                    const isSelected = selectedSourceIds.has(src.key);
+                    const hasSelection = selectedSourceIds.size > 0;
+                    return (
+                      <button
+                        key={src.key}
+                        type="button"
+                        onClick={() => toggleSource(src.key)}
+                        title={src.name}
+                        className={`
+                          flex-shrink-0 rounded-full p-0.5 transition-all duration-300 ease-out cursor-pointer
+                          ${hasSelection
+                            ? isSelected
+                              ? 'scale-[1.15] opacity-100 shadow-sm z-10'
+                              : 'scale-90 opacity-40 grayscale hover:opacity-80 hover:grayscale-0 hover:scale-100'
+                            : 'opacity-90 hover:opacity-100'
+                          }
+                        `}
+                        aria-pressed={isSelected}
+                        aria-label={`${src.name} ${isSelected ? 'פעיל' : 'לא פעיל'}`}
+                      >
+                        <span className="block w-6 h-6 rounded-full overflow-hidden bg-white/5">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={FAVICON_URL(src.domain, 128)}
+                            alt=""
+                            className="h-full w-full object-contain"
+                            width={24}
+                            height={24}
+                          />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {selectedSourceIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/5 px-2.5 py-1 rounded-full transition-colors shrink-0 -my-0.5"
+                    aria-label="נקה סינון"
+                  >
+                    נקה
+                  </button>
+                )}
+              </div>
+            </div>
+            {/* Center: empty so grid keeps date pill visually centered in content column */}
+            <div className="min-h-9" aria-hidden />
+            {/* Left (RTL col 3): spacer for balance */}
+            <div className="min-h-9" aria-hidden />
+          </div>
         </div>
       )}
 
@@ -306,8 +319,20 @@ export default function MivzakimPage() {
             ) : (
               byDay.sortedKeys.map((dateKey) => {
                 const items = byDay.map.get(dateKey) ?? [];
+                const headerLabel = getDateHeaderLabelShort(items[0]?.published_at ?? null);
+                const isToday = dateKey === TODAY_KEY();
                 return (
-                  <section key={dateKey} id={dateKey} data-date-key={dateKey} className="pt-4 first:pt-2">
+                  <section
+                    key={dateKey}
+                    id={dateKey}
+                    data-date={dateKey}
+                    className="date-section pt-4 first:pt-2"
+                  >
+                    {!isToday && (
+                      <div className="w-full text-center py-6 text-xs font-medium text-zinc-500">
+                        {headerLabel}
+                      </div>
+                    )}
                     <ul className="space-y-2">
                       {items.map((article) => {
                         const domain = getDomainForFavicon(article.source, article.url);

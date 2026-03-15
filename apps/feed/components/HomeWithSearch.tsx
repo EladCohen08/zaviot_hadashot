@@ -1,31 +1,38 @@
 'use client';
-
 import Link from 'next/link';
 import { StoriesGrid } from './StoriesGrid';
 import { useState } from 'react';
-
 export function HomeWithSearch() {
   const [query, setQuery] = useState('');
-
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-10 border-b border-gray-800/50 bg-[#121214]/90 backdrop-blur supports-[backdrop-filter]:bg-[#121214]/80">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4">
-          {/* Zaviot + tagline first (in RTL appears on the right) */}
-          <div className="flex shrink-0 items-baseline gap-3">
-            <Link href="/" className="flex items-baseline gap-2">
-              <span className="text-xl font-extrabold tracking-tight text-white">
-                Zaviot
-              </span>
-              <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs font-medium text-gray-100 border border-white/10">
-                News
+          <div className="flex shrink-0 items-center gap-3">
+            <Link href="/" className="block leading-none">
+              <span style={{
+                fontFamily: "'Heebo', sans-serif",
+                fontWeight: 200,
+                fontSize: 24,
+                letterSpacing: '0.08em',
+                color: '#d4d4d4',
+              }}>
+                זוויות חדשות
               </span>
             </Link>
-            <span className="hidden text-sm text-gray-400 sm:inline">
-              זוויות חדשות - כל צד, בלי לתפוס צד.
-            </span>
+            <div className="hidden sm:flex items-center gap-2">
+              <div className="h-4 w-px bg-gray-600" />
+              <span style={{
+                fontFamily: "'Heebo', sans-serif",
+                fontWeight: 300,
+                fontSize: 13,
+                color: '#8a8a8a',
+                letterSpacing: '0.04em',
+              }}>
+                כל צד, בלי לתפוס צד.
+              </span>
+            </div>
           </div>
-          {/* Search to the left of Zaviot (in RTL this appears on the left edge) */}
           <div className="flex min-w-0 max-w-md flex-1 items-center justify-end">
             <input
               type="search"

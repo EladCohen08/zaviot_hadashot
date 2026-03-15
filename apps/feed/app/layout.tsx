@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
 import './globals.css';
-
+import { SplashScreen } from '@/components/SplashScreen';
 export const dynamic = 'force-dynamic';
-
 export const metadata: Metadata = {
   title: 'Zaviot | חדשות ממקורות רבים',
   description: 'צפה באותו סיפור מכל המקורות — כמו Ground News בעברית.',
 };
-
 export default function RootLayout({
   children,
 }: {
@@ -15,7 +13,11 @@ export default function RootLayout({
 }) {
   return (
     <html lang="he" dir="rtl">
+      <head>
+        <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@200;300;400&display=swap" rel="stylesheet" />
+      </head>
       <body className="min-h-screen text-zinc-200 dir-rtl bg-[#0A0A0A]">
+        <SplashScreen />
         {children}
       </body>
     </html>
