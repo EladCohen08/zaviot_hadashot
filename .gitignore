@@ -5,3 +5,12 @@ local_cache/
 storage/
 *.log
 .DS_Store
+
+# AI & Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Next.js Build
+.next/
