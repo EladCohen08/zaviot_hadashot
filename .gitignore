@@ -1,6 +1,7 @@
 # --- Dependencies & Environments ---
 node_modules/
 venv/
+**/venv/
 .venv/
 env/
 
@@ -34,3 +35,10 @@ storage/
 
 # --- Prisma ---
 /prisma/migrations/
+
+# --- Models & Large Data ---
+models/
+*.safetensors
+*.onnx
+*.zip
+*.sql
