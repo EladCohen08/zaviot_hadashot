@@ -1,0 +1,48 @@
+"""Runtime settings, read from the environment (and `pipeline/.env` when present)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # --- storage
+    database_url: SecretStr | None = Field(default=None, description="postgresql://… (local Docker or Neon)")
+
+    # --- embedding (see docs/clustering.md for why these values)
+    embed_model: str = "BAAI/bge-m3"
+    embed_batch_size: int = 32
+    embed_max_seq_length: int = 128
+    model_cache_dir: Path | None = Field(default=None, description="HF cache dir; defaults to HF_HOME")
+    embed_threads: int | None = None
+
+    # --- story clustering
+    join_threshold: float = 0.64
+    window_hours: float = 72.0
+
+    # --- ingest
+    fetch_timeout_s: float = 15.0
+    fetch_concurrency: int = 10
+    fetch_retries: int = 2
+    max_article_age_hours: float = 72.0
+
+    # --- summaries
+    gemini_api_key: SecretStr | None = None
+    summary_model: str = "gemini-3.5-flash-lite"
+    summary_cap_per_run: int = 40
+    summary_timeout_s: float = 60.0
+
+    # --- side effects at the end of a run (all optional)
+    revalidate_url: str | None = None
+    revalidate_secret: SecretStr | None = None
+    healthcheck_url: str | None = None
+
+    def require_database_url(self) -> str:
+        if self.database_url is None:
+            raise RuntimeError("DATABASE_URL is not set")
+        return self.database_url.get_secret_value()

@@ -1,0 +1,37 @@
+{
+ "threshold": 0.64,
+ "window_hours": 72.0,
+ "windows": {
+  "W1": {
+   "pair_precision": 0.963254593175853,
+   "pair_recall": 0.48099606815203144,
+   "pair_f1": 0.6416083916083916,
+   "bcubed_precision": 0.9835942028985508,
+   "bcubed_recall": 0.8630585097061858,
+   "bcubed_f1": 0.9193925215227712,
+   "ari": 0.6405012552283204,
+   "n_articles": 575,
+   "n_pred_clusters": 479
+  },
+  "W2": {
+   "pair_precision": 0.5952380952380952,
+   "pair_recall": 0.6544502617801047,
+   "pair_f1": 0.6234413965087282,
+   "bcubed_precision": 0.9277370994132881,
+   "bcubed_recall": 0.9213130628449695,
+   "bcubed_f1": 0.924513921819697,
+   "ari": 0.6219374319526132,
+   "n_articles": 449,
+   "n_pred_clusters": 361
+  }
+ },
+ "mean": {
+  "pair_f1": 0.6325248940585599,
+  "bcubed_f1": 0.9219532216712341
+ },
+ "pairs": {
+  "auc": 0.9500624219725343,
+  "average_precision": 0.969166123104083,
+  "n": 251
+ }
+}
