@@ -12,6 +12,7 @@ from tests.fakes import FakeRepository
 from zaviot_pipeline.config import Settings
 from zaviot_pipeline.ingest.fetch import fetch_all
 from zaviot_pipeline.ingest.models import ArticleKind, Feed, FeedType, FetchResult, Item, SourceRef
+from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
 from zaviot_pipeline.ingest.prepare import SourceDirectory, SourceRow, prepare
 from zaviot_pipeline.stages.ingest import run_ingest
 
@@ -142,8 +143,8 @@ def fixture_fetcher(mapping: dict[str, str | None]):
     return fetch
 
 
-async def no_images(targets: Sequence[tuple[str, str]]) -> dict[str, str]:
-    return {aid: "https://img.example/x.jpg" for aid, _ in targets[:1]}
+async def no_pages(targets: Sequence[PageTarget]) -> dict[str, PageInfo]:
+    return {t.article_id: PageInfo(False, error="HTTP 403") for t in targets}
 
 
 def make_repo() -> FakeRepository:
@@ -201,12 +202,12 @@ MAPPING: dict[str, str | None] = {
 
 def test_ingest_stage_end_to_end_with_fakes() -> None:
     repo = make_repo()
-    counts = run_ingest(repo, Settings(), now=NOW, fetcher=fixture_fetcher(MAPPING), image_finder=no_images)
+    counts = run_ingest(repo, Settings(), now=NOW, fetcher=fixture_fetcher(MAPPING), page_fetcher=no_pages)
     assert counts["feeds"] == 5
     assert counts["feeds_failed"] == 2  # 403 and an HTML block page
     assert counts["feeds_dead"] == 0  # both last worked an hour ago
     assert counts["inserted"] == len(repo.articles) > 0
-    assert counts["images_found"] == 0  # every outlet item in the fixtures carries an image already
+    assert counts["pages_read"] == counts["pages_blocked"] > 0  # every outlet page tried once (fake: blocked)
     assert {f.feed.id: f.ok for f in repo.fetches} == {
         "ynet": True,
         "maariv": True,
@@ -219,7 +220,7 @@ def test_ingest_stage_end_to_end_with_fakes() -> None:
     # Google News items attach to known outlets by domain; unknown outlets become new sources
     assert counts["sources_created"] == len(repo.sources) - 2
 
-    again = run_ingest(repo, Settings(), now=NOW, fetcher=fixture_fetcher(MAPPING), image_finder=no_images)
+    again = run_ingest(repo, Settings(), now=NOW, fetcher=fixture_fetcher(MAPPING), page_fetcher=no_pages)
     assert again["inserted"] == 0  # idempotent
     assert again["already_stored"] == counts["inserted"]
 
@@ -228,17 +229,7 @@ def test_ingest_rolls_back_on_store_failure() -> None:
     repo = make_repo()
     repo.fail_on = "store_articles"
     with pytest.raises(RuntimeError, match="injected"):
-        run_ingest(repo, Settings(), now=NOW, fetcher=fixture_fetcher(MAPPING), image_finder=no_images)
+        run_ingest(repo, Settings(), now=NOW, fetcher=fixture_fetcher(MAPPING), page_fetcher=no_pages)
     assert repo.articles == {}
     assert repo.fetches == []
     assert len(repo.sources) == 2
-
-
-def test_og_image() -> None:
-    from zaviot_pipeline.ingest.images import og_image
-
-    html = """<head><meta name="x" content="y"><meta content="https://i.co/a.jpg?w=1&amp;h=2"
-              property="og:image"></head>"""
-    assert og_image(html) == "https://i.co/a.jpg?w=1&h=2"
-    assert og_image("<meta name='twitter:image' content='https://i.co/b.png'>") == "https://i.co/b.png"
-    assert og_image("<meta property='og:title' content='x'>") is None

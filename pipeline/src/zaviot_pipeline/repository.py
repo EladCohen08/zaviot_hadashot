@@ -14,7 +14,9 @@ import numpy.typing as npt
 
 from zaviot_pipeline.clustering import StorySeed
 from zaviot_pipeline.ingest.models import Feed, FetchResult, Item, Topic
+from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
 from zaviot_pipeline.ingest.prepare import SourceRow
+from zaviot_pipeline.ingest.syndication import LeadRow
 from zaviot_pipeline.summarizer import StoryInput
 
 
@@ -71,7 +73,20 @@ class Repository(Protocol):
 
     def record_fetches(self, results: Sequence[FetchResult]) -> None: ...
 
-    def set_image_urls(self, urls: dict[str, str]) -> None: ...
+    # --- article pages (lead, image, paywall, syndicated copies)
+    def articles_to_read(self, ingested_since: dt.datetime, limit: int) -> list[PageTarget]:
+        """Articles with an outlet link whose page was never tried, ingested since then, newest first."""
+        ...
+
+    def save_pages(self, infos: dict[str, PageInfo]) -> None:
+        """Store lead / image / paywall and mark each page tried."""
+        ...
+
+    def recent_leads(self, since: dt.datetime) -> list[LeadRow]: ...
+
+    def mark_syndicated(self, copies: dict[str, str]) -> None:
+        """copy article id -> original article id."""
+        ...
 
     # --- embed
     def articles_to_embed(self, limit: int) -> list[tuple[str, str]]:

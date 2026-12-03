@@ -46,6 +46,38 @@ retries with jitter on 429/5xx; `Retry-After` honoured (capped at 30 s) and a 42
 whole fetch has a budget (`FETCH_BUDGET_S`, default 240 s) and feeds not reached are skipped, not failed;
 an 8 MB cap per body.
 
+## Article pages: lead, image, paywall, syndicated copies
+
+After storing, each run reads the pages of new articles (`ingest/pages.py`, up to `PAGE_CAP_PER_RUN` = 300 a
+run within `PAGE_BUDGET_S` = 120 s, 2 at a time per host, 8 overall, 10 s timeout, 3 MB cap). The database is
+the queue: `article.page_fetched_at IS NULL`, own links only (Google redirect links can't be read), newest
+first, last 48 h. From one GET it takes, with trafilatura (fast mode):
+
+| Field | From | Note |
+|---|---|---|
+| `article.lead` | standfirst (`og:description` / JSON-LD) + the start of the body, <= 1000 chars, cut at a sentence end | headline not repeated; never the full body |
+| `article.image_url` | `og:image` | site placeholders/logos dropped; a feed image is kept |
+| `article.paywalled` | JSON-LD `isAccessibleForFree` | `true` = paywalled; null = the page doesn't say. We store what a paywalled page shows anyway |
+| `article.syndicated_of_id` | same lead text as an earlier article of another outlet in the last 72 h | Jaccard of word 3-gram shingles >= 0.5, leads of 40+ words (`ingest/syndication.py`) |
+
+A page is tried once (`page_fetched_at` is set on failure too), except a 429 or 5xx, which the next run
+retries; a page starts only if its whole timeout fits in the budget. A bot wall (CAPTCHA page, 401/403/429)
+counts against its host: after 3 in a run the host is skipped until the next run. Nothing is bypassed.
+The stored URL stays the feed's link (`ingest/urls.py` already strips tracking parameters): moving it to the
+page's canonical would break URL dedupe of the next run, and only 1 of 569 pages measured had a different one. Run counts: `pages_read`, `pages_blocked`,
+`pages_left` (budget), `leads`, `images_found`, `paywalled`, `syndicated`.
+
+Measured on a real run (local DB, 2026-12-03, two passes of 300): 569 pages read in 25 s, 548 leads (96 %),
+average 808 chars; 521 og:images; 99 paywalled (haaretz, themarker, globes); blocked: zman.co.il (403 bot wall),
+some n12 pages (CAPTCHA). Lead cleanup drops what trafilatura keeps around the body (section name, headline,
+standfirst again, byline, date, photo credit, "טוען..."); 23 of 548 leads still open with a restatement of the
+standfirst in the body's own words. No cross-outlet copies in that sample: the closest pairs (e.g. two
+rewrites of one IDF statement) are different text, which is right.
+
+**For story grouping:** `lead` is the text beyond the headline (null until read or when unreadable);
+`syndicated_of_id` says two outlets ran the same copy (an agency piece or a sister site), which grouping can
+treat as one report rather than two independent ones.
+
 ## Coverage report
 
 ```

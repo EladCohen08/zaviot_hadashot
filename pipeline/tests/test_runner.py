@@ -13,11 +13,12 @@ from pydantic import SecretStr
 from tests.fakes import FakeEmbedder, FakeRepository, FakeSummarizer
 from tests.test_ingest import MAPPING, NOW, fixture_fetcher, make_repo
 from zaviot_pipeline.config import Settings
+from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
 from zaviot_pipeline.runner import SIGNATURE_HEADER, RunOutcome, notify, run_once, sign
 from zaviot_pipeline.summarizer import QuotaError
 
 
-async def no_images(targets: Sequence[tuple[str, str]]) -> dict[str, str]:
+async def no_pages(targets: Sequence[PageTarget]) -> dict[str, PageInfo]:
     return {}
 
 
@@ -28,7 +29,7 @@ def go(repo: FakeRepository, **kw: object) -> RunOutcome:
         "trigger": "test",
         "now": lambda: NOW,
         "fetcher": fixture_fetcher(MAPPING),
-        "image_finder": no_images,
+        "page_fetcher": no_pages,
     } | kw
     return run_once(repo, Settings(join_threshold=0.95), **params)  # type: ignore[arg-type]
 
@@ -93,7 +94,7 @@ def test_no_key_and_quota_do_not_fail_the_run() -> None:
         summarizer=None,
         now=lambda: NOW,
         fetcher=fixture_fetcher(MAPPING),
-        image_finder=no_images,
+        page_fetcher=no_pages,
     )
     assert out.status == "OK"
     assert out.counts["summaries_skipped_no_key"] >= 1

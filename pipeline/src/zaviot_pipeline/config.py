@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     fetch_retries: int = 2
     fetch_budget_s: float = 240.0  # whole fetch; feeds not reached are skipped, not marked failed
     feed_dead_after_hours: float = 6.0  # a feed failing this long is DEAD: logged, counted, run is PARTIAL
+    page_cap_per_run: int = 300  # article pages read per run (lead, og:image); the rest wait for the next run
+    page_budget_s: float = 120.0
     max_article_age_hours: float = 72.0
 
     # --- summaries

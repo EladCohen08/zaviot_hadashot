@@ -31,6 +31,7 @@ A run: advisory lock → `pipeline_run` row → ingest → embed → cluster →
 | `REVALIDATE_URL`, `REVALIDATE_SECRET` | unset | Signed POST to the site after a good run (ADR 0005) |
 | `HEALTHCHECK_URL` | unset | Pinged after each run, `/fail` on failure |
 | `FETCH_BUDGET_S`, `FEED_DEAD_AFTER_HOURS` | 240, 6 | Whole-fetch budget; a feed failing this long is DEAD and the run PARTIAL |
+| `PAGE_CAP_PER_RUN`, `PAGE_BUDGET_S` | 300, 120 | Article pages read per run for lead, og:image, paywall flag; the rest wait for the next run |
 
 | Module | Role |
 |---|---|
@@ -38,7 +39,7 @@ A run: advisory lock → `pipeline_run` row → ingest → embed → cluster →
 | `text.py` | Cleaning, the dedupe key, the junk filter, gershayim normalisation |
 | `embedder.py` | `Embedder` protocol and the bge-m3 implementation; errors raise, never zero-fill |
 | `clustering.py` | Online centroid clustering, shared by production and the eval |
-| `ingest/` | Feeds → items: `fetch` (httpx, conditional GET, retries, Retry-After, per-host cap, run budget), `parse` (feedparser + Israeli-feed quirks, Google News source split), `sitemap` (Google News sitemaps), `prepare` (junk, age, outlet resolution, batch dedupe incl. Google copies), `images` (og:image, capped), `coverage` (`zaviot-coverage`). See [docs/ingest.md](../docs/ingest.md) |
+| `ingest/` | Feeds → items: `fetch` (httpx, conditional GET, retries, Retry-After, per-host cap, run budget), `parse` (feedparser + Israeli-feed quirks, Google News source split), `sitemap` (Google News sitemaps), `prepare` (junk, age, outlet resolution, batch dedupe incl. Google copies), `pages` (article page → lead, og:image, paywall flag), `syndication` (same lead at two outlets), `coverage` (`zaviot-coverage`). See [docs/ingest.md](../docs/ingest.md) |
 | `repository.py`, `db.py` | The `Repository` protocol and its psycopg 3 implementation (plain SQL against schema v2, one transaction per stage) |
 | `stages/` | `ingest` (fallback selection → fetch → parse → prepare → store, feed health and dead feeds), `embed`, `cluster`, `summarize` |
 | `summarizer.py` | `Summarizer` protocol, Gemini with a response schema, the StorySummaryV1 JSON (refs → article ids, framing by our leans) |

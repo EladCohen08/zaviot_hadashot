@@ -172,7 +172,18 @@ model Article {
   title           String
   /// normalize_title(title): set on insert by the pipeline (SQL function of the same name). Dedup key with source_id.
   titleNorm       String                       @map("title_norm")
+  /// The feed's own text (RSS description); null for sitemap and Google items.
   description     String?
+  /// Up to ~1000 chars from the article page: its standfirst (og:description) then the start of the body. The
+  /// text story grouping and summaries can read beyond the headline (docs/ingest.md). Null until the page is
+  /// read, or when it can't be (Google redirect links, bot walls). The full body is never stored.
+  lead            String?
+  /// The page's JSON-LD says isAccessibleForFree=false (Haaretz, TheMarker, Globes); null if it doesn't say.
+  paywalled       Boolean?
+  /// When the pipeline tried to read the page (set on failure too): the queue for lead extraction.
+  pageFetchedAt   DateTime?                    @map("page_fetched_at") @db.Timestamptz(3)
+  /// An earlier article of another outlet with the same lead text (agency / sister-site copy).
+  syndicatedOfId  String?                      @map("syndicated_of_id")
   imageUrl        String?                      @map("image_url")
   kind            ArticleKind                  @default(ARTICLE)
   topic           Topic?
@@ -193,6 +204,8 @@ model Article {
   embeddingModel  String?                      @map("embedding_model")
   source          Source                       @relation(fields: [sourceId], references: [id])
   feed            SourceFeed?                  @relation(fields: [feedId], references: [id], onDelete: SetNull)
+  syndicatedOf    Article?                     @relation("Syndication", fields: [syndicatedOfId], references: [id], onDelete: SetNull)
+  copies          Article[]                    @relation("Syndication")
   story           Story?                       @relation(fields: [storyId], references: [id], onDelete: SetNull)
   labels          ArticleLabel?
 

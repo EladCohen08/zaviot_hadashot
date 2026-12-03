@@ -9,6 +9,7 @@ import pytest
 from zaviot_pipeline.db import PostgresRepository
 from zaviot_pipeline.evaluation.fixture import load_fixture
 from zaviot_pipeline.ingest.models import ArticleKind, FeedType, FetchResult, Item
+from zaviot_pipeline.ingest.pages import PageInfo
 from zaviot_pipeline.ingest.prepare import SourceRow
 from zaviot_pipeline.text import title_key
 
@@ -116,8 +117,12 @@ def test_record_fetches_and_images(repo: PostgresRepository) -> None:
     assert rows == [("f1", '"e1"', None, 0, True), ("f2", None, "HTTP 403", 2, False)]
     with repo.transaction():
         [(aid, _)] = repo.store_articles([item("x", "https://www.ynet.co.il/x")]).inserted
-        repo.set_image_urls({aid: "https://img/1.jpg"})
-    assert repo.conn.execute("SELECT image_url FROM article").fetchone() == ("https://img/1.jpg",)
+        repo.save_pages({aid: PageInfo(True, lead="ליד", image_url="https://img/1.jpg", paywalled=True)})
+    assert repo.conn.execute("SELECT image_url, lead, paywalled FROM article").fetchone() == (
+        "https://img/1.jpg",
+        "ליד",
+        True,
+    )
 
 
 def test_two_google_rows_one_outlet_link_does_not_break_unique_url(repo: PostgresRepository) -> None:
@@ -236,3 +241,43 @@ def test_empty_body_keeps_the_last_item_date(repo: PostgresRepository) -> None:
     f1 = repo.load_feeds()[0]
     assert f1.last_item_at == old  # still stale, so the outlet's fallback still runs
     assert f1.created_at is not None
+
+
+def test_pages_queue_and_syndication(repo: PostgresRepository) -> None:
+    seed(repo)
+    with repo.transaction():
+        repo.create_sources([SourceRow("s-w", "walla", "וואלה", "walla.co.il")])
+        stored = repo.store_articles(
+            [
+                item("א", "https://www.ynet.co.il/a"),
+                item("ג", "https://www.ynet.co.il/c"),
+                item("ד", "https://walla.co.il/d", source_id="s-w"),
+                item("ה", "https://news.google.com/rss/articles/E"),
+            ]
+        )
+    ids = {it.url: aid for aid, it in stored.inserted}
+    targets = repo.articles_to_read(NOW - dt.timedelta(hours=1), 10)
+    assert {t.url for t in targets} == set(ids) - {"https://news.google.com/rss/articles/E"}
+    a, c, d = (
+        ids[u] for u in ("https://www.ynet.co.il/a", "https://www.ynet.co.il/c", "https://walla.co.il/d")
+    )
+    with repo.transaction():
+        repo.save_pages(
+            {
+                a: PageInfo(True, lead="ליד א", paywalled=True),
+                c: PageInfo(False, error="HTTP 403"),  # tried: not read again
+                d: PageInfo(True, lead="ליד ד", image_url="https://img.example/d.jpg"),
+            }
+        )
+        repo.mark_syndicated({d: a})
+    rows = {
+        str(r[0]): r[1:]
+        for r in repo.conn.execute(
+            "SELECT id, url, lead, paywalled, image_url, syndicated_of_id FROM article"
+        )
+    }
+    assert rows[a] == ("https://www.ynet.co.il/a", "ליד א", True, None, None)
+    assert rows[c][1] is None
+    assert rows[d] == ("https://walla.co.il/d", "ליד ד", None, "https://img.example/d.jpg", a)
+    assert repo.articles_to_read(NOW - dt.timedelta(hours=1), 10) == []
+    assert {r.id for r in repo.recent_leads(NOW - dt.timedelta(hours=1))} == {a, d}

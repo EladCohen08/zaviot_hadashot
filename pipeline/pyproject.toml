@@ -16,6 +16,7 @@ dependencies = [
     "scikit-learn>=1.5",
     "sentence-transformers>=5.0",
     "torch>=2.5",
+    "trafilatura>=2.0",
 ]
 
 [project.scripts]

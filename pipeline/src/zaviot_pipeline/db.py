@@ -21,7 +21,9 @@ from psycopg.types.json import Jsonb
 
 from zaviot_pipeline.clustering import StorySeed
 from zaviot_pipeline.ingest.models import ArticleKind, Feed, FeedType, FetchResult, Item, Topic
+from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
 from zaviot_pipeline.ingest.prepare import SourceRow, new_id
+from zaviot_pipeline.ingest.syndication import LeadRow
 from zaviot_pipeline.repository import ClusterArticle, Membership, StoredArticles, StoryWrite
 from zaviot_pipeline.summarizer import MAX_ARTICLES, StoryInput, SummaryArticle
 
@@ -238,13 +240,47 @@ class PostgresRepository:
                 ],
             )
 
-    def set_image_urls(self, urls: dict[str, str]) -> None:
-        if not urls:
+    # ------------------------------------------------------------------ article pages
+    def articles_to_read(self, ingested_since: dt.datetime, limit: int) -> list[PageTarget]:
+        rows = self.conn.execute(
+            """SELECT id, url, title, source_id, coalesce(published_at, ingested_at) FROM article
+               WHERE page_fetched_at IS NULL AND url NOT LIKE %s AND ingested_at >= %s
+               ORDER BY ingested_at DESC, id LIMIT %s""",
+            [GOOGLE_PREFIX, ingested_since, limit],
+        ).fetchall()
+        return [PageTarget(str(r[0]), str(r[1]), str(r[2]), str(r[3]), cast(dt.datetime, r[4])) for r in rows]
+
+    def save_pages(self, infos: dict[str, PageInfo]) -> None:
+        if not infos:
             return
         with self.conn.cursor() as cur:
             cur.executemany(
-                "UPDATE article SET image_url = %s WHERE id = %s AND image_url IS NULL",
-                [(u, aid) for aid, u in urls.items()],
+                """UPDATE article SET page_fetched_at = now(),
+                          lead = coalesce(%(lead)s, lead),
+                          image_url = coalesce(image_url, %(img)s),
+                          paywalled = coalesce(%(pw)s, paywalled)
+                   WHERE id = %(id)s""",
+                [
+                    {"id": aid, "lead": i.lead, "img": i.image_url, "pw": i.paywalled}
+                    for aid, i in infos.items()
+                ],
+            )
+
+    def recent_leads(self, since: dt.datetime) -> list[LeadRow]:
+        rows = self.conn.execute(
+            """SELECT id, source_id, lead, coalesce(published_at, ingested_at) FROM article
+               WHERE lead IS NOT NULL AND ingested_at >= %s""",
+            [since],
+        ).fetchall()
+        return [LeadRow(str(r[0]), str(r[1]), str(r[2]), cast(dt.datetime, r[3])) for r in rows]
+
+    def mark_syndicated(self, copies: dict[str, str]) -> None:
+        if not copies:
+            return
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                "UPDATE article SET syndicated_of_id = %s WHERE id = %s AND syndicated_of_id IS NULL",
+                [(orig, copy) for copy, orig in copies.items()],
             )
 
     # ------------------------------------------------------------------ embed

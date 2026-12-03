@@ -14,7 +14,9 @@ import numpy as np
 from zaviot_pipeline.clustering import StorySeed
 from zaviot_pipeline.embedder import EmbeddingError, Vectors, check_vectors
 from zaviot_pipeline.ingest.models import Feed, FetchResult, Item
+from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
 from zaviot_pipeline.ingest.prepare import SourceRow, new_id
+from zaviot_pipeline.ingest.syndication import LeadRow
 from zaviot_pipeline.ingest.urls import is_google_news
 from zaviot_pipeline.repository import ClusterArticle, Membership, StoredArticles, StoryWrite
 from zaviot_pipeline.summarizer import StoryInput, SummaryArticle, SummaryError
@@ -127,10 +129,38 @@ class FakeRepository:
     def record_fetches(self, results: Sequence[FetchResult]) -> None:
         self.fetches += results
 
-    def set_image_urls(self, urls: dict[str, str]) -> None:
-        for aid, u in urls.items():
-            if self.articles[aid]["image_url"] is None:
-                self.articles[aid]["image_url"] = u
+    def articles_to_read(self, ingested_since: dt.datetime, limit: int) -> list[PageTarget]:
+        rows = [
+            a
+            for a in self.articles.values()
+            if "page_fetched_at" not in a
+            and not is_google_news(a["url"])
+            and a["ingested_at"] >= ingested_since
+        ]
+        rows.sort(key=lambda a: (a["ingested_at"], a["id"]), reverse=True)
+        return [
+            PageTarget(a["id"], a["url"], a["title"], a["source_id"], a["published_at"] or a["ingested_at"])
+            for a in rows[:limit]
+        ]
+
+    def save_pages(self, infos: dict[str, PageInfo]) -> None:
+        for aid, i in infos.items():
+            a = self.articles[aid]
+            a["page_fetched_at"] = self.now
+            a["lead"] = i.lead or a.get("lead")
+            a["image_url"] = a["image_url"] or i.image_url
+            a["paywalled"] = i.paywalled
+
+    def recent_leads(self, since: dt.datetime) -> list[LeadRow]:
+        return [
+            LeadRow(a["id"], a["source_id"], a["lead"], a["published_at"] or a["ingested_at"])
+            for a in self.articles.values()
+            if a.get("lead") and a["ingested_at"] >= since
+        ]
+
+    def mark_syndicated(self, copies: dict[str, str]) -> None:
+        for copy_id, orig in copies.items():
+            self.articles[copy_id].setdefault("syndicated_of_id", orig)
 
     # --- embed
     def articles_to_embed(self, limit: int) -> list[tuple[str, str]]:

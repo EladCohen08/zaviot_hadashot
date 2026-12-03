@@ -13,7 +13,7 @@ import httpx
 import pytest
 import respx
 
-from tests.test_ingest import MAPPING, NOW, fixture_fetcher, make_repo, no_images
+from tests.test_ingest import MAPPING, NOW, fixture_fetcher, make_repo, no_pages
 from zaviot_pipeline.config import Settings
 from zaviot_pipeline.ingest.coverage import FeedRow, OutletRow, render
 from zaviot_pipeline.ingest.fetch import fetch_all, retry_after_s
@@ -181,7 +181,7 @@ def test_dead_and_stale_feeds() -> None:
 def test_stage_records_item_counts_and_flags_dead_feeds() -> None:
     repo = make_repo()
     repo.feeds = [replace(f, last_ok_at=None) if f.id == "c14" else f for f in repo.feeds]
-    counts = run_ingest(repo, Settings(), now=NOW, fetcher=fixture_fetcher(MAPPING), image_finder=no_images)
+    counts = run_ingest(repo, Settings(), now=NOW, fetcher=fixture_fetcher(MAPPING), page_fetcher=no_pages)
     assert counts["feeds_dead"] == 1  # c14 never worked
     by_id = {r.feed.id: r for r in repo.fetches}
     assert by_id["ynet"].item_count
@@ -202,7 +202,7 @@ def test_dead_feed_makes_the_run_partial() -> None:
         summarizer=FakeSummarizer(),
         now=lambda: NOW,
         fetcher=fixture_fetcher(MAPPING),
-        image_finder=no_images,
+        page_fetcher=no_pages,
     )
     assert out.status == "PARTIAL"
     assert out.exit_code == 0

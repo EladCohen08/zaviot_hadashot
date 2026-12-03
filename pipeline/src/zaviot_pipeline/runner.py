@@ -21,7 +21,7 @@ from zaviot_pipeline.embedder import Embedder
 from zaviot_pipeline.repository import Repository
 from zaviot_pipeline.stages.cluster import run_cluster
 from zaviot_pipeline.stages.embed import run_embed
-from zaviot_pipeline.stages.ingest import Fetcher, ImageFinder, run_ingest
+from zaviot_pipeline.stages.ingest import Fetcher, PageFetcher, run_ingest
 from zaviot_pipeline.stages.summarize import run_summarize
 from zaviot_pipeline.summarizer import Summarizer
 
@@ -86,7 +86,7 @@ def run_once(
     git_sha: str | None = None,
     now: Callable[[], dt.datetime] | None = None,
     fetcher: Fetcher | None = None,
-    image_finder: ImageFinder | None = None,
+    page_fetcher: PageFetcher | None = None,
 ) -> RunOutcome:
     clock = now or (lambda: dt.datetime.now(dt.UTC))
     if not repo.try_lock():
@@ -99,7 +99,7 @@ def run_once(
         t0 = time.perf_counter()
         try:
             stage = "ingest"
-            counts |= run_ingest(repo, settings, now=clock(), fetcher=fetcher, image_finder=image_finder)
+            counts |= run_ingest(repo, settings, now=clock(), fetcher=fetcher, page_fetcher=page_fetcher)
             stage = "embed"
             counts |= run_embed(repo, embedder, settings)
             stage = "cluster"
