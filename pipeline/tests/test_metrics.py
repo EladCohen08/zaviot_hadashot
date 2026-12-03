@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from zaviot_pipeline.evaluation.metrics import cluster_scores, gold_labels, pair_scores
+from zaviot_pipeline.evaluation.metrics import ceaf_e, cluster_scores, gold_labels
 
 
 def naive(pred: np.ndarray, gold: np.ndarray) -> tuple[float, float, float, float]:
@@ -51,10 +51,21 @@ def test_gold_labels_singletons_are_unique() -> None:
     assert len(set(lab.tolist())) == 4
 
 
-def test_pair_scores() -> None:
-    s = pair_scores([0.9, 0.8, 0.2, 0.1], [1, 1, 0, 0])
-    assert s.auc == 1.0
-    assert s.n_positive == 2
+def test_ceaf_e() -> None:
+    gold = np.array([0, 0, 0, 1, 1, 2])
+    assert ceaf_e(gold, gold) == pytest.approx(1.0)
+    # pred merges stories 0 and 1: best match phi = 2*3/(3+5) = 0.75 (plus story 2 perfect)
+    pred = np.array([0, 0, 0, 0, 0, 2])
+    p, r = (0.75 + 1) / 2, (0.75 + 1) / 3
+    assert ceaf_e(pred, gold) == pytest.approx(2 * p * r / (p + r))
+
+
+def test_pair_f1_without_the_largest_story() -> None:
+    gold = np.array([0, 0, 0, 0, 1, 1, 2])
+    pred = np.array([0, 0, 1, 1, 2, 2, 3])  # big story split, story 1 perfect
+    s = cluster_scores(pred, gold)
+    assert s.pair_f1 < 1.0
+    assert s.pair_f1_wo_largest == pytest.approx(1.0)
 
 
 def test_shape_mismatch() -> None:

@@ -12,8 +12,11 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 const f2 = (x: number) => x.toFixed(2);
 
 export default function MethodologyPage() {
-  const w1 = baseline.windows.W1;
-  const w2 = baseline.windows.W2;
+  const windows = Object.values(baseline.windows);
+  const articles = windows.reduce((n, w) => n + w.n_articles, 0);
+  const all = baseline.mean.all;
+  const quiet = baseline.windows.G2;
+  const war = baseline.windows.G4;
   return (
     <div className="wrap">
       <header className="page-head">
@@ -30,20 +33,20 @@ export default function MethodologyPage() {
         <article className="prose">
           <div className="stat-grid">
             <div className="stat">
-              <div className="v num">{f2(baseline.mean.pair_f1)}</div>
+              <div className="v num">{f2(all.pair_f1)}</div>
               <div className="k">דיוק הקיבוץ (F1 זוגי)</div>
             </div>
             <div className="stat">
-              <div className="v num">{f2(baseline.mean.bcubed_f1)}</div>
+              <div className="v num">{f2(all.bcubed_f1)}</div>
               <div className="k">ציון לכל כתבה (B³ F1)</div>
             </div>
             <div className="stat">
-              <div className="v num">{f2(baseline.pairs.auc)}</div>
-              <div className="k">AUC על {baseline.pairs.n} זוגות שתויגו ביד</div>
+              <div className="v num">{windows.length}</div>
+              <div className="k">חלונות זמן בסט הבדיקה</div>
             </div>
             <div className="stat">
-              <div className="v num">{w1.n_articles + w2.n_articles}</div>
-              <div className="k">כותרות בסט הבדיקה</div>
+              <div className="v num">{articles}</div>
+              <div className="k">כתבות בסט הבדיקה</div>
             </div>
           </div>
 
@@ -54,9 +57,9 @@ export default function MethodologyPage() {
               כותרות בלבד, ולכן רק הכותרת נכנסת.
             </li>
             <li>
-              כתבה חדשה מצטרפת לסיפור הקרוב אליה ביותר מבין הסיפורים שהיו פעילים ב־{baseline.window_hours}{' '}
-              השעות האחרונות, אם הדמיון למרכז הסיפור הוא לפחות <code>{baseline.threshold}</code>. אחרת היא
-              פותחת סיפור חדש.
+              כתבה חדשה מצטרפת לסיפור הקרוב אליה ביותר מבין הסיפורים שהיו פעילים ב־
+              {baseline.settings.window_hours} השעות האחרונות, אם הדמיון למרכז הסיפור הוא לפחות{' '}
+              <code>{baseline.settings.join_threshold}</code>. אחרת היא פותחת סיפור חדש.
             </li>
             <li>
               כתבה שהצטרפה בדמיון נמוך מ־<code>{OFF_TOPIC_BELOW}</code> מסומנת ״פחות קשור״ ומוצגת בדהייה, כדי
@@ -67,21 +70,17 @@ export default function MethodologyPage() {
 
           <h2 id="accuracy">2. כמה זה מדויק</h2>
           <p>
-            בדקנו את הקיבוץ על שני חלונות אמיתיים של כותרות ({w1.n_articles} ו־{w2.n_articles} כותרות). סוכן
-            AI חילק אותם לסיפורים, מתוך קבוצות מועמדות שהכינו שני מודלים, ולכן ייתכן שחסרים בהם איחודים ששני
-            המודלים פספסו. המדד הראשי הוא F1 זוגי: בכל זוג כתבות ששייכות לאותו סיפור, או שהמודל איחד, נבדק אם
-            המודל צדק. התוצאה:{' '}
-            <b className="num">
-              {f2(w1.pair_f1)} ו־{f2(w2.pair_f1)}
-            </b>
-            , לעומת 0.27 במערכת הקודמת.
+            בדקנו את הקיבוץ על {windows.length} חלונות אמיתיים של כתבות ({articles} כתבות), מסופי שבוע שקטים
+            ועד יום פרוץ המלחמה. כל חלון חולק לסיפורים פעמיים, בנפרד, על ידי שני מודלי AI ממשפחות שונות לפי
+            מדריך תיוג כתוב; כל מחלוקת ביניהם הוכרעה לפי הכללים, ומדגם של זוגות נבדק שוב בעיוורון. המדד הראשי
+            הוא F1 זוגי: בכל זוג כתבות ששייכות לאותו סיפור, או שהמודל איחד, נבדק אם המודל צדק. התוצאה הממוצעת:{' '}
+            <b className="num">{f2(all.pair_f1)}</b> (ביום רגיל {f2(quiet.pair_f1)}, ביום פרוץ המלחמה{' '}
+            {f2(war.pair_f1)}).
           </p>
           <p>
-            השגיאות שונות בין החלונות. ביום רגיל (חלון 1), {pct(w1.pair_precision)} מהאיחודים נכונים, והטעות
-            העיקרית היא סיפורים שנשארו מפוצלים. ביום מלחמה עמוס (חלון 2) רק {pct(w2.pair_precision)} מהאיחודים
-            נכונים: כשהרבה כתבות עוסקות באותו נושא, המודל מאחד יותר מדי. בנוסף, אלעד תייג ביד{' '}
-            {baseline.pairs.n} זוגות כותרות (אותו סיפור או לא), והמודל מפריד ביניהם ב־AUC של{' '}
-            {f2(baseline.pairs.auc)}.
+            הטעות העיקרית היא סיפורים שנשארים מפוצלים: {pct(all.pair_precision)} מהאיחודים נכונים, אבל רק{' '}
+            {pct(all.pair_recall)} מהזוגות ששייכים לאותו סיפור מאוחדים. ביום מלחמה, כשהרבה כתבות מתארות את
+            אותו אירוע מזוויות שונות, הפיצול גדול במיוחד, וגם שני המתייגים הסכימו שם הרבה פחות.
           </p>
           <p>
             הבדיקה רצה בכל שינוי בקוד הקיבוץ, ושינוי שמוריד את הציון ביותר מ־2 נקודות נחסם. המספרים בעמוד הזה
@@ -129,10 +128,10 @@ export default function MethodologyPage() {
             <ul className="prose small">
               <li>מודל: bge-m3, על מעבד</li>
               <li>
-                סף איחוד: <span className="num">{baseline.threshold}</span>
+                סף איחוד: <span className="num">{baseline.settings.join_threshold}</span>
               </li>
               <li>
-                חלון זמן: <span className="num">{baseline.window_hours}</span> שעות
+                חלון זמן: <span className="num">{baseline.settings.window_hours}</span> שעות
               </li>
               <li>
                 נקודה עיוורת: <span className="num">≥{Math.round(BLINDSPOT_SHARE * 100)}%</span> מצד אחד

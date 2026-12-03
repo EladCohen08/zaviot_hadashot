@@ -97,25 +97,28 @@ def test_cluster_failure_rolls_back() -> None:
 
 
 def test_incremental_runs_match_the_batch_eval() -> None:
-    """W2's 449 real headlines through the cluster stage in 6 runs (stories round-trip through the fake DB at
+    """G2's 443 real articles through the cluster stage in 6 runs (stories round-trip through the fake DB at
     float16, like halfvec) must score like the one-shot eval."""
     fx = load_fixture()
-    w = fx.windows[1]
+    w = next(x for x in fx.windows if x.name == "G2")
     vecs = VectorStore.from_npz().get(w.titles)
-    order = np.argsort(w.hours, kind="stable")
+    hours = w.hours
+    order = np.argsort(hours, kind="stable")
     repo = FakeRepository()
-    t0 = dt.datetime.fromtimestamp(float(w.hours.max()) * 3600, tz=dt.UTC)
+    t0 = dt.datetime.fromtimestamp(float(hours.max()) * 3600, tz=dt.UTC)
     repo.now = t0
     ids: list[str] = [""] * len(w.titles)
     for chunk in np.array_split(order, 6):
         for i in chunk:
-            at = dt.datetime.fromtimestamp(float(w.hours[i]) * 3600, tz=dt.UTC)
-            aid = add(repo, f"{i}:{w.titles[i]}", f"src{i}", (t0 - at).total_seconds() / 60)
+            at = dt.datetime.fromtimestamp(float(hours[i]) * 3600, tz=dt.UTC)
+            # time ties arrive in fixture order, as in the batch eval (ids are random)
+            aid = add(repo, f"{i}:{w.titles[i]}", f"src{i}", (t0 - at).total_seconds() / 60 - i * 1e-5)
             repo.articles[aid]["embedding"] = vecs[i].astype(np.float16).astype(np.float32)
             ids[i] = aid
         run_cluster(repo, Settings(), now=t0)
     pred = np.array([hash(repo.articles[a]["story_id"]) for a in ids])
-    got = cluster_scores(pred, gold_labels(len(ids), w.groups)).pair_f1
-    want = json.loads(BASELINE_PATH.read_text())["windows"]["W2"]["pair_f1"]
-    print(f"incremental W2 pairwise F1 {got:.4f} vs batch {want:.4f}")
+    m = w.scored
+    got = cluster_scores(pred[m], gold_labels(len(ids), w.groups)[m]).pair_f1
+    want = json.loads(BASELINE_PATH.read_text())["windows"]["G2"]["pair_f1"]
+    print(f"incremental G2 pairwise F1 {got:.4f} vs batch {want:.4f}")
     assert abs(got - want) < 0.02, (got, want)

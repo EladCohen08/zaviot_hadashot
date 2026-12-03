@@ -1,8 +1,10 @@
-"""The committed eval fixture: two hand-labelled windows of real headlines, 251 labelled pairs, and their
-bge-m3 vectors (float16, the same precision as the `halfvec` column in production).
+"""The committed eval fixture: the story-grouping gold set (6 windows, 3,664 real articles) and their bge-m3
+title vectors (float16, the same precision as the `halfvec` column in production).
 
 Files in `evaluation/data/`:
-- `gold.json`   windows (articles + gold story groups) and labelled pairs; provenance in data/README.md
+- `gold.json`   windows (articles with outlet, time, title, lead; gold stories; unscored roundups and
+                non-events) and the labeling agreement; how it was built: data/README.md and
+                docs/labeling-guide.md
 - `vectors.npz` `keys` (sha1 of the embedded text) and `vecs` (float16 [n, 1024]); rebuilt by
   `zaviot-eval --refresh-vectors`, which runs the production embedder
 """
@@ -29,34 +31,53 @@ BASELINE_PATH = DATA / "baseline.json"
 
 
 @dataclass(frozen=True)
-class Window:
-    name: str
-    description: str
-    titles: list[str]
-    hours: npt.NDArray[np.float64]  # epoch hours
-    groups: list[list[int]]
+class Article:
+    id: str
+    source: str  # outlet name
+    hours: float  # publication time, epoch hours
+    title: str
+    lead: str | None  # first 300 chars of the article lead (standfirst), when the page was readable
 
 
 @dataclass(frozen=True)
-class Pair:
-    a: str
-    b: str
-    label: int
+class Window:
+    name: str
+    split: str  # "dev" (may be tuned on) | "test" (report only)
+    description: str
+    articles: list[Article]
+    groups: list[list[int]]  # gold stories (2+ articles); every other article is a singleton
+    unscored: dict[int, str]  # roundup / non-event: clustered like any article, left out of scoring
+
+    @property
+    def titles(self) -> list[str]:
+        return [a.title for a in self.articles]
+
+    @property
+    def hours(self) -> npt.NDArray[np.float64]:
+        return np.array([a.hours for a in self.articles])
+
+    @property
+    def scored(self) -> npt.NDArray[np.bool_]:
+        m = np.ones(len(self.articles), dtype=bool)
+        m[list(self.unscored)] = False
+        return m
 
 
 @dataclass(frozen=True)
 class Fixture:
     windows: list[Window]
-    pairs: list[Pair]
+    agreement: dict[str, dict[str, float]]  # labeler A vs B before adjudication, per window
 
     def all_texts(self) -> list[str]:
-        out = [t for w in self.windows for t in w.titles]
-        out += [x for p in self.pairs for x in (p.a, p.b)]
-        return out
+        return [t for w in self.windows for t in w.titles]
 
 
 def text_key(text: str) -> str:
     return hashlib.sha1(embedding_text(text).encode("utf-8")).hexdigest()
+
+
+def _hours(iso: str) -> float:
+    return dt.datetime.fromisoformat(iso).timestamp() / 3600
 
 
 def load_fixture(path: Path = GOLD_PATH) -> Fixture:
@@ -64,15 +85,17 @@ def load_fixture(path: Path = GOLD_PATH) -> Fixture:
     windows = [
         Window(
             name=w["name"],
+            split=w["split"],
             description=w["description"],
-            titles=[a["title"] for a in w["articles"]],
-            hours=np.array([dt.datetime.fromisoformat(a["t"]).timestamp() / 3600 for a in w["articles"]]),
-            groups=w["groups"],
+            articles=[
+                Article(a["id"], a["source"], _hours(a["t"]), a["title"], a["lead"]) for a in w["articles"]
+            ],
+            groups=w["stories"],
+            unscored={int(k): v for k, v in w["unscored"].items()},
         )
         for w in raw["windows"]
     ]
-    pairs = [Pair(p["a"], p["b"], int(p["label"])) for p in raw["pairs"]]
-    return Fixture(windows, pairs)
+    return Fixture(windows, raw.get("agreement_before_adjudication", {}))
 
 
 class VectorStore:
