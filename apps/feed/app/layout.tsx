@@ -6,9 +6,9 @@ import { getSiteStats } from '@/lib/queries';
 import type { SiteStats } from '@/lib/types';
 import './globals.css';
 
+// Both are variable fonts: one file per subset covers every weight we use.
 const serif = Frank_Ruhl_Libre({
   subsets: ['hebrew', 'latin'],
-  weight: ['500', '600', '700', '900'],
   variable: '--font-serif',
   display: 'swap',
 });

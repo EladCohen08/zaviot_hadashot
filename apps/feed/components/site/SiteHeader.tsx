@@ -47,7 +47,7 @@ export function SiteHeader({ stats }: { stats: SiteStats | null }) {
       </div>
       <header className="site-head">
         <div className="wrap mast">
-          <Link href="/" className="logo" aria-label="זוויות חדשות, לעמוד הראשי">
+          <Link href="/" className="logo">
             <LogoMark />
             <span className="word">זוויות חדשות</span>
             <span className="tag">אותו סיפור, מכל הזוויות</span>

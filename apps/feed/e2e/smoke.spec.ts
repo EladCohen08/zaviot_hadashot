@@ -72,8 +72,9 @@ test('health is 200 with a fresh run; revalidate refuses unsigned calls', async 
 test('revalidate accepts a correctly signed call', async ({ request }) => {
   const secret = process.env.REVALIDATE_SECRET;
   test.skip(!secret, 'REVALIDATE_SECRET not set');
-  const { createHmac } = await import('node:crypto');
-  const body = JSON.stringify({ ts: Math.floor(Date.now() / 1000) });
+  const { createHmac, randomUUID } = await import('node:crypto');
+  // Unique per call: desktop and mobile projects run this in the same second, and a repeat is a replay.
+  const body = JSON.stringify({ ts: Math.floor(Date.now() / 1000), nonce: randomUUID() });
   const sig = `sha256=${createHmac('sha256', secret as string)
     .update(body)
     .digest('hex')}`;

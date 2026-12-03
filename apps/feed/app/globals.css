@@ -8,7 +8,7 @@
   --muted: #6e6b66;
   --hair: #e4e1da;
   --hair-2: #d3cfc6;
-  --accent: #d63a24; /* the one accent: live + blindspot only */
+  --accent: #c4321c; /* the one accent: live + blindspot only (4.9:1 on paper) */
   --left: #2c7a7b; /* lean scale: teal */
   --center: #a8a49c; /* lean scale: warm grey */
   --right: #c28a2c; /* lean scale: ochre */
@@ -980,8 +980,9 @@ mark.r {
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
-.hl.off {
-  opacity: 0.55;
+.hl.off .t,
+.ev.off .t {
+  color: var(--muted);
 }
 .unrated {
   margin-top: 18px;
@@ -1063,8 +1064,8 @@ mark.r {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.ev.off {
-  opacity: 0.55;
+.ev.off::before {
+  border-color: var(--hair-2);
 }
 .flag {
   font-size: 11px;
