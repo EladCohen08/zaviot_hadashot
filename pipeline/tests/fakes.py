@@ -17,6 +17,7 @@ from zaviot_pipeline.ingest.models import Feed, FetchResult, Item
 from zaviot_pipeline.ingest.prepare import SourceRow, new_id
 from zaviot_pipeline.ingest.urls import is_google_news
 from zaviot_pipeline.repository import ClusterArticle, Membership, StoredArticles, StoryWrite
+from zaviot_pipeline.summarizer import StoryInput, SummaryArticle, SummaryError
 from zaviot_pipeline.text import embedding_text, title_key
 
 
@@ -57,6 +58,9 @@ class FakeRepository:
         self.articles: dict[str, dict[str, Any]] = {}
         self.stories: dict[str, dict[str, Any]] = {}
         self.now = dt.datetime.now(dt.UTC)
+        self.leans: dict[str, str] = {}
+        self.runs: dict[str, dict[str, Any]] = {}
+        self.locked = False
         self.fetches: list[FetchResult] = []
         self.transactions = 0
         self.fail_on: str | None = None
@@ -194,3 +198,78 @@ class FakeRepository:
             row["source_count"] = len({a["source_id"] for a in arts})
             grew = row["summary"] is None or row["article_count"] >= row["summary_article_count"] + 3
             row["summary_stale"] = row["summary_stale"] or (row["source_count"] >= 2 and grew)
+
+    # --- summarize
+    def stories_to_summarize(self, active_since: dt.datetime, limit: int) -> list[StoryInput]:
+        rows = [
+            s
+            for s in self.stories.values()
+            if s["summary_stale"] and s.get("source_count", 0) >= 2 and s["last_activity_at"] >= active_since
+        ]
+        rows.sort(key=lambda s: (-s["source_count"], -s["last_activity_at"].timestamp(), s["id"]))
+        out = []
+        for s in rows[:limit]:
+            arts = [a for a in self.articles.values() if a["story_id"] == s["id"]]
+            out.append(
+                StoryInput(
+                    s["id"],
+                    [
+                        SummaryArticle(
+                            a["id"],
+                            a["source_id"],
+                            a["source_id"],
+                            self.leans.get(a["source_id"]),
+                            a["title"],
+                            None,
+                        )
+                        for a in arts
+                    ],
+                )
+            )
+        return out
+
+    def save_summaries(self, summaries: dict[str, dict[str, Any]]) -> None:
+        for sid, summary in summaries.items():
+            s = self.stories[sid]
+            s.update(summary=summary, title=summary["title"], summary_stale=False)
+            s["summary_article_count"] = s["article_count"]
+
+    # --- runs
+    def try_lock(self) -> bool:
+        if self.locked:
+            return False
+        self.locked = True
+        return True
+
+    def unlock(self) -> None:
+        self.locked = False
+
+    def start_run(self, trigger: str, git_sha: str | None) -> str:
+        rid = new_id()
+        self.runs[rid] = {"status": "RUNNING", "trigger": trigger, "git_sha": git_sha}
+        return rid
+
+    def finish_run(self, run_id: str, status: str, counts: dict[str, int], error: str | None) -> None:
+        self.runs[run_id].update(status=status, counts=counts, error=error)
+
+
+class FakeSummarizer:
+    """Cites every article in one bullet; `fail_with` raises that error instead."""
+
+    model = "fake-llm"
+
+    def __init__(self, fail_with: SummaryError | None = None) -> None:
+        self.fail_with = fail_with
+        self.calls: list[str] = []
+
+    def summarize(self, story: StoryInput) -> dict[str, Any]:
+        self.calls.append(story.story_id)
+        if self.fail_with:
+            raise self.fail_with
+        return {
+            "version": 1,
+            "title": f"neutral: {story.articles[0].title}",
+            "bullets": [{"text": "fact", "article_ids": [a.id for a in story.articles]}],
+            "framing": [],
+            "model": self.model,
+        }

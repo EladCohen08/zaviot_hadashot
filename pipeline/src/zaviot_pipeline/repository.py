@@ -7,7 +7,7 @@ import datetime as dt
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -15,6 +15,7 @@ import numpy.typing as npt
 from zaviot_pipeline.clustering import StorySeed
 from zaviot_pipeline.ingest.models import Feed, FetchResult, Item, Topic
 from zaviot_pipeline.ingest.prepare import SourceRow
+from zaviot_pipeline.summarizer import StoryInput
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,3 +92,23 @@ class Repository(Protocol):
     def save_clusters(self, stories: Sequence[StoryWrite], members: Sequence[Membership]) -> None:
         """Create/update stories, attach articles, recompute counts and decide which need a new summary."""
         ...
+
+    # --- summarize
+    def stories_to_summarize(self, active_since: dt.datetime, limit: int) -> list[StoryInput]:
+        """Stale stories shown on the site (>= 2 outlets) active since the given time, biggest first."""
+        ...
+
+    def save_summaries(self, summaries: dict[str, dict[str, Any]]) -> None:
+        """Store StorySummaryV1 JSON, use its neutral title as the story title, clear summary_stale."""
+        ...
+
+    # --- run bookkeeping
+    def try_lock(self) -> bool:
+        """Session-level advisory lock: False when another run holds it."""
+        ...
+
+    def unlock(self) -> None: ...
+
+    def start_run(self, trigger: str, git_sha: str | None) -> str: ...
+
+    def finish_run(self, run_id: str, status: str, counts: dict[str, int], error: str | None) -> None: ...

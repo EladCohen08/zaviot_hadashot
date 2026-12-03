@@ -37,7 +37,8 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     summary_model: str = "gemini-3.5-flash-lite"
     summary_cap_per_run: int = 40
-    summary_timeout_s: float = 60.0
+    summary_timeout_s: float = 30.0  # per attempt; up to 3 attempts on 5xx
+    summary_budget_s: float = 240.0  # no new call after this; the job's whole timeout is 14 min
 
     # --- side effects at the end of a run (all optional)
     revalidate_url: str | None = None
@@ -45,6 +46,6 @@ class Settings(BaseSettings):
     healthcheck_url: str | None = None
 
     def require_database_url(self) -> str:
-        if self.database_url is None:
+        if not self.database_url:  # unset, or an empty CI secret
             raise RuntimeError("DATABASE_URL is not set")
         return self.database_url.get_secret_value()

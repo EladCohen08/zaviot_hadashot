@@ -17,15 +17,21 @@ import psycopg
 from pgvector import HalfVector
 from pgvector.psycopg import register_vector
 from psycopg.rows import tuple_row
+from psycopg.types.json import Jsonb
 
 from zaviot_pipeline.clustering import StorySeed
 from zaviot_pipeline.ingest.models import ArticleKind, Feed, FeedType, FetchResult, Item, Topic
 from zaviot_pipeline.ingest.prepare import SourceRow, new_id
 from zaviot_pipeline.repository import ClusterArticle, Membership, StoredArticles, StoryWrite
+from zaviot_pipeline.summarizer import MAX_ARTICLES, StoryInput, SummaryArticle
 
 GOOGLE_PREFIX = "https://news.google.com/%"
 DEDUPE_WINDOW = "72 hours"
 
+
+# pg advisory lock key shared by every pipeline run ("zaviot" in hex). Needs a direct (non-pooled) connection:
+# a transaction-mode pooler (Neon's -pooler host) drops session locks between statements.
+LOCK_KEY = 0x7A6176696F74
 
 # A new summary when a story shown on the site (>= 2 outlets) has none yet or grew by this many articles.
 RESUMMARISE_GROWTH = 3
@@ -296,3 +302,83 @@ class PostgresRepository:
                    WHERE id = ANY(%s::text[])""",
                 [RESUMMARISE_GROWTH, ids],
             )
+
+    # ------------------------------------------------------------------ summarize
+    def stories_to_summarize(self, active_since: dt.datetime, limit: int) -> list[StoryInput]:
+        ids = [
+            str(r[0])
+            for r in self.conn.execute(
+                """SELECT id FROM story
+                   WHERE summary_stale AND source_count >= 2 AND last_activity_at >= %s
+                   ORDER BY source_count DESC, last_activity_at DESC, id LIMIT %s""",
+                [active_since, limit],
+            ).fetchall()
+        ]
+        if not ids:
+            return []
+        rows = self.conn.execute(
+            """SELECT story_id, id, source_id, name, lean, title, description FROM (
+                 SELECT a.story_id, a.id, a.source_id, s.name, s.lean::text AS lean, a.title, a.description,
+                        coalesce(a.published_at, a.ingested_at) AS at,
+                        row_number() OVER (PARTITION BY a.story_id, a.source_id
+                                           ORDER BY coalesce(a.published_at, a.ingested_at), a.id) AS rn
+                 FROM article a JOIN source s ON s.id = a.source_id
+                 WHERE a.story_id = ANY(%s::text[])) x
+               ORDER BY story_id, rn, at, id""",
+            [ids],
+        ).fetchall()
+        by_story: dict[str, list[SummaryArticle]] = {i: [] for i in ids}
+        for r in rows:
+            arts = by_story[str(r[0])]
+            if len(arts) < MAX_ARTICLES:  # one article per outlet first, then second ones
+                arts.append(
+                    SummaryArticle(
+                        id=str(r[1]),
+                        source_id=str(r[2]),
+                        source_name=str(r[3]),
+                        lean=None if r[4] is None else str(r[4]),
+                        title=str(r[5]),
+                        description=None if r[6] is None else str(r[6]),
+                    )
+                )
+        return [StoryInput(i, by_story[i]) for i in ids]
+
+    def save_summaries(self, summaries: dict[str, dict[str, Any]]) -> None:
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                """UPDATE story SET summary = %s, title = %s, summary_updated_at = now(),
+                                    summary_stale = false, summary_article_count = article_count,
+                                    updated_at = now()
+                   WHERE id = %s""",
+                [(Jsonb(s), s["title"], sid) for sid, s in summaries.items()],
+            )
+
+    # ------------------------------------------------------------------ run bookkeeping
+    def try_lock(self) -> bool:
+        row = self.conn.execute("SELECT pg_try_advisory_lock(%s)", [LOCK_KEY]).fetchone()
+        return bool(row and row[0])
+
+    def unlock(self) -> None:
+        self.conn.execute("SELECT pg_advisory_unlock(%s)", [LOCK_KEY])
+
+    def start_run(self, trigger: str, git_sha: str | None) -> str:
+        run_id = new_id()
+        with self.transaction():
+            # We hold the lock, so any RUNNING row is a run that died (OOM, cancelled job).
+            self.conn.execute(
+                """UPDATE pipeline_run SET status = 'FAILED', finished_at = now(),
+                          error = coalesce(error, 'interrupted: no finish recorded')
+                   WHERE status = 'RUNNING'"""
+            )
+            self.conn.execute(
+                "INSERT INTO pipeline_run (id, trigger, git_sha) VALUES (%s, %s, %s)",
+                [run_id, trigger, git_sha],
+            )
+        return run_id
+
+    def finish_run(self, run_id: str, status: str, counts: dict[str, int], error: str | None) -> None:
+        self.conn.execute(
+            """UPDATE pipeline_run SET finished_at = now(), status = %s::run_status, counts = %s, error = %s
+               WHERE id = %s""",
+            [status, Jsonb(counts), error, run_id],
+        )
