@@ -1,0 +1,65 @@
+# Base CI: repo-wide lint/format config, the db package, and the migration history.
+# Web and pipeline checks live in their own workflows (ci-web.yml, ci-pipeline.yml).
+name: ci-base
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-base-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: zaviot
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/zaviot
+      SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shadow
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Biome (lint + format)
+        run: npx biome ci packages/db docs/decisions/0003-schema-v2.md docs/decisions/0004-tooling-and-base-ci.md biome.json package.json
+      - name: Prisma generate
+        working-directory: packages/db
+        run: npx prisma generate
+      - name: Typecheck packages/db
+        working-directory: packages/db
+        run: npm run typecheck
+      - name: Migrate a fresh database
+        working-directory: packages/db
+        run: npx prisma migrate deploy
+      - name: Seed twice (must be idempotent)
+        working-directory: packages/db
+        run: |
+          npx prisma db seed
+          before=$(psql "$DIRECT_URL" -Atc "select count(*) || '/' || (select count(*) from source_feed) from source")
+          npx prisma db seed
+          after=$(psql "$DIRECT_URL" -Atc "select count(*) || '/' || (select count(*) from source_feed) from source")
+          echo "sources/feeds: $before -> $after"
+          test "$before" = "$after"
+      - name: Schema matches migrations (no drift)
+        working-directory: packages/db
+        run: |
+          psql "postgresql://postgres:postgres@localhost:5432/postgres" -c "create database shadow"
+          scripts/check-drift.sh

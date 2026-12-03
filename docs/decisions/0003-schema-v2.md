@@ -1,8 +1,9 @@
-# ADR 0001: Schema v2 and one migration history
+# ADR 0003: Schema v2 and one migration history
 
 Status: accepted (2026-12-03)
 
 ## Context
+
 The v1 schema was evolved with `prisma db push`: its two migrations built a different schema from the
 one in `schema.prisma`, so no fresh database (CI, preview, a new developer) could be built from the repo.
 Embeddings were JSON, articles had no ingest time, `category = 'Mivzak'` doubled as the article kind,
@@ -11,6 +12,7 @@ pipeline with bge-m3 embeddings and online centroid clustering, and a web app wi
 blindspots) needs a schema both sides share.
 
 ## Decision
+
 - **One baseline migration** (`20261203000000_baseline_v2`) builds v2 from an empty database. The two v1
   migrations are deleted. CI runs `migrate deploy` on a fresh pgvector Postgres and
   `scripts/check-drift.sh` (schema vs migrations must match).
@@ -24,8 +26,8 @@ blindspots) needs a schema both sides share.
   - `normalize_title(text)`: the one title normaliser (dedup key `article.title_norm`).
   - `refresh_story_stats(text[])`: recomputes a story's article/source counts, distinct sources per lean,
     first source, and the blindspot flag. The rule lives in one place.
-  `migrate diff` always proposes dropping those indexes; `check-drift.sh` allows exactly those lines.
-  A future `prisma migrate dev` will also propose dropping them: delete those lines from the new migration.
+    `migrate diff` always proposes dropping those indexes; `check-drift.sh` allows exactly those lines.
+    A future `prisma migrate dev` will also propose dropping them: delete those lines from the new migration.
 - **Coverage as columns** (`count_left` … `count_right`, `count_unrated`, `source_count`) rather than JSON,
   so the home feed can filter and sort (`source_count >= 2`, `blindspot IS NOT NULL`) with plain indexes.
 - **Blindspot rule:** at least 3 sources with a lean, and at least 80% of them on one side (left =
@@ -46,6 +48,7 @@ blindspots) needs a schema both sides share.
   from one outlet (weather, recurring columns). The pipeline dedups inside a time window.
 
 ## Data migration (v1 → v2)
+
 `packages/db/scripts/migrate-v1-to-v2.sh`: stash the v1 tables in schema `legacy_v1`, run
 `migrate deploy`, copy every row (timestamps read as UTC, category → kind/topic, labeling flags →
 `labeling.article_label`), recount stories, and abort on any row-count mismatch. v1 embeddings (e5) are
@@ -53,6 +56,7 @@ not copied; the pipeline re-embeds rows where `embedding IS NULL`. Then `npx pri
 the v1 source rows that match an outlet's name or aliases into that outlet.
 
 ## Consequences
+
 - The current `apps/feed` and `apps/scraper` code reads v1 names (`published_at` on the Prisma model,
   `category`, `Story.angles`) and stops compiling against v2. The web and pipeline lanes replace them.
 - Both lanes must call `normalize_title()` and `refresh_story_stats()` rather than re-implementing them.

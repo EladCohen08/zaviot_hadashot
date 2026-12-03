@@ -1,5 +1,11 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "noEmit": true, "rootDir": ".", "module": "NodeNext", "moduleResolution": "NodeNext", "types": ["node"] },
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"]
+  },
   "include": ["src", "prisma/*.ts", "prisma.config.ts"]
 }

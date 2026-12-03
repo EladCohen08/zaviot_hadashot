@@ -26,10 +26,11 @@ async function upsertOutlet(db: pg.PoolClient, o: OutletSeed): Promise<{ id: str
     id = matches[0].id;
   } else {
     id = randomUUID();
-    await db.query(
-      `INSERT INTO source (id, slug, name, curated) VALUES ($1, $2, $3, true)`,
-      [id, `tmp-${id}`, `tmp-${id}`],
-    );
+    await db.query(`INSERT INTO source (id, slug, name, curated) VALUES ($1, $2, $3, true)`, [
+      id,
+      `tmp-${id}`,
+      `tmp-${id}`,
+    ]);
   }
 
   // Free the slug and name if a row outside this outlet's matches holds them (cannot be a match for
@@ -47,7 +48,9 @@ async function upsertOutlet(db: pg.PoolClient, o: OutletSeed): Promise<{ id: str
   if (others.length > 0) {
     await db.query(`UPDATE article SET source_id = $1 WHERE source_id = ANY ($2::text[])`, [id, others]);
     await db.query(`UPDATE source_feed SET source_id = $1 WHERE source_id = ANY ($2::text[])`, [id, others]);
-    await db.query(`UPDATE source SET curated = false, updated_at = now() WHERE id = ANY ($1::text[])`, [others]);
+    await db.query(`UPDATE source SET curated = false, updated_at = now() WHERE id = ANY ($1::text[])`, [
+      others,
+    ]);
   }
 
   const aliases = [...new Set([...o.aliases, ...oldNames])];

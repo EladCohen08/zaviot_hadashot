@@ -396,7 +396,7 @@ export const OUTLETS: OutletSeed[] = [
   {
     slug: 'jdn',
     name: 'JDN',
-    aliases: ['ג\'י די אן', 'jdn.co.il'],
+    aliases: ["ג'י די אן", 'jdn.co.il'],
     domain: 'jdn.co.il',
     lean: 'CENTER_RIGHT',
     sector: 'HAREDI',

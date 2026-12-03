@@ -1,6 +1,6 @@
 // Zaviot Hadashot — schema v2.
 //
-// Conventions (docs/decisions/0001-schema-v2.md):
+// Conventions (docs/decisions/0003-schema-v2.md):
 // - Prisma models are PascalCase and fields camelCase; every table and column is mapped to snake_case,
 //   so the Python pipeline writes plain SQL against snake_case names.
 // - Things Prisma 7 can't express live only in the migration SQL: halfvec columns (declared Unsupported
