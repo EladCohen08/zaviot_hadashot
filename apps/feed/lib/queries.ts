@@ -1,0 +1,224 @@
+/**
+ * The only module that talks to the database (schema v2). Every query uses an explicit `select`
+ * (never `include`), so embeddings, centroids and other heavy columns can't reach a page or the browser.
+ * Rows go through lib/view.ts and leave as DTOs from lib/types.ts.
+ */
+
+import { type Prisma, prisma } from '@zaviot/db';
+import { cache } from 'react';
+import { arrangeFeed, type HomeFeed } from './feed';
+import { isJunkSource, toOutlet } from './outlets';
+import { toPrismaTopic } from './topics';
+import type {
+  Flash,
+  PipelineRunView,
+  PipelineStatus,
+  SiteStats,
+  SourceRow,
+  StoryDetail,
+  StoryListItem,
+  TopicSlug,
+} from './types';
+import { isMultiSource, iso, type RawStory, toStoryDetail, toStoryListItem } from './view';
+
+const sourceSelect = { id: true, name: true, slug: true, lean: true, owner: true, sector: true } as const;
+
+const articleSelect = {
+  id: true,
+  title: true,
+  url: true,
+  publishedAt: true,
+  topic: true,
+  storySimilarity: true,
+  imageUrl: true,
+  source: { select: sourceSelect },
+} as const satisfies Prisma.ArticleSelect;
+
+const storySelect = {
+  id: true,
+  title: true,
+  topic: true,
+  summary: true,
+  summaryUpdatedAt: true,
+  blindspot: true,
+  lastActivityAt: true,
+  articles: { select: articleSelect, where: { kind: 'ARTICLE' } },
+} as const satisfies Prisma.StorySelect;
+
+/** Stories a list page considers (after the >= 2 sources filter in SQL). */
+const LIST_TAKE = 60;
+
+async function listStories(where: Prisma.StoryWhereInput, take = LIST_TAKE): Promise<StoryListItem[]> {
+  const rows = await prisma.story.findMany({
+    where: { sourceCount: { gte: 2 }, ...where },
+    select: storySelect,
+    orderBy: { lastActivityAt: 'desc' },
+    take,
+  });
+  // sourceCount counts every source; the view drops non-publishers, so re-check.
+  return rows.map((r) => toStoryListItem(r as RawStory)).filter(isMultiSource);
+}
+
+export const getHomeFeed = cache(async (): Promise<HomeFeed> => arrangeFeed(await listStories({})));
+
+/** Story.topic when the pipeline set it; otherwise stories whose articles carry the topic. */
+export const getTopicFeed = cache(async (topic: TopicSlug): Promise<StoryListItem[]> => {
+  const t = toPrismaTopic(topic);
+  const rows = await listStories({ OR: [{ topic: t }, { topic: null, articles: { some: { topic: t } } }] });
+  return rows.filter((s) => s.topic === topic);
+});
+
+export const getBlindspots = cache(() => listStories({ blindspot: { not: null } }, 40));
+
+export const getStory = cache(async (id: string): Promise<StoryDetail | null> => {
+  const row = await prisma.story.findUnique({ where: { id }, select: storySelect });
+  return row ? toStoryDetail(row as RawStory) : null;
+});
+
+/** Story ids to prerender at build time; the rest render on first visit and are then cached. */
+export async function getRecentStoryIds(limit = 20): Promise<string[]> {
+  const rows = await prisma.story.findMany({
+    where: { sourceCount: { gte: 2 } },
+    select: { id: true },
+    orderBy: { lastActivityAt: 'desc' },
+    take: limit,
+  });
+  return rows.map((r) => r.id);
+}
+
+/** Title search over stories and their articles (trigram GIN indexes back the ILIKE). */
+export const searchStories = cache(async (q: string): Promise<StoryListItem[]> => {
+  const term = q.trim().slice(0, 80);
+  if (term.length < 2) return [];
+  return listStories(
+    {
+      OR: [
+        { title: { contains: term, mode: 'insensitive' } },
+        { articles: { some: { title: { contains: term, mode: 'insensitive' } } } },
+      ],
+    },
+    40,
+  );
+});
+
+/** Breaking-news items (Article.kind = FLASH), newest first. */
+export const getFlashes = cache(async (limit = 80): Promise<Flash[]> => {
+  const rows = await prisma.article.findMany({
+    where: { kind: 'FLASH' },
+    select: {
+      id: true,
+      title: true,
+      url: true,
+      publishedAt: true,
+      ingestedAt: true,
+      source: { select: sourceSelect },
+    },
+    orderBy: [{ publishedAt: { sort: 'desc', nulls: 'last' } }, { ingestedAt: 'desc' }],
+    take: limit,
+  });
+  return rows
+    .filter((r) => !isJunkSource(r.source.name))
+    .map((r) => ({
+      id: r.id,
+      title: r.title.trim(),
+      url: r.url,
+      publishedAt: iso(r.publishedAt ?? r.ingestedAt),
+      outlet: toOutlet(r.source),
+    }));
+});
+
+/** The curated outlet registry with how much each one appears. */
+export const getSources = cache(async (): Promise<SourceRow[]> => {
+  const [sources, perSource, storiesPerSource] = await Promise.all([
+    prisma.source.findMany({ where: { curated: true }, select: sourceSelect }),
+    prisma.article.groupBy({
+      by: ['sourceId'],
+      where: { source: { curated: true } },
+      _count: { _all: true },
+      _max: { publishedAt: true },
+    }),
+    prisma.$queryRaw<{ source_id: string; n: bigint }[]>`
+      select a.source_id, count(distinct a.story_id) as n
+      from article a join source s on s.id = a.source_id
+      where s.curated and a.story_id is not null
+      group by a.source_id`,
+  ]);
+  const counts = new Map(perSource.map((g) => [g.sourceId, g]));
+  const stories = new Map(storiesPerSource.map((r) => [r.source_id, Number(r.n)]));
+  return sources
+    .map((s) => ({
+      outlet: toOutlet(s),
+      articleCount: counts.get(s.id)?._count._all ?? 0,
+      storyCount: stories.get(s.id) ?? 0,
+      lastSeenAt: iso(counts.get(s.id)?._max.publishedAt),
+    }))
+    .sort(
+      (a, b) =>
+        b.storyCount - a.storyCount ||
+        b.articleCount - a.articleCount ||
+        a.outlet.name.localeCompare(b.outlet.name, 'he'),
+    );
+});
+
+export const getSiteStats = cache(async (): Promise<SiteStats> => {
+  const [storyCount, sourceCount, latest] = await Promise.all([
+    prisma.story.count({ where: { sourceCount: { gte: 2 } } }),
+    prisma.source.count({ where: { curated: true } }),
+    prisma.article.aggregate({ _max: { publishedAt: true } }),
+  ]);
+  return { storyCount, sourceCount, latestAt: iso(latest._max.publishedAt) };
+});
+
+function toRunView(r: {
+  id: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  status: string;
+  counts: Prisma.JsonValue;
+  error: string | null;
+}): PipelineRunView {
+  const counts: Record<string, number> = {};
+  if (r.counts && typeof r.counts === 'object' && !Array.isArray(r.counts)) {
+    for (const [k, v] of Object.entries(r.counts)) if (typeof v === 'number') counts[k] = v;
+  }
+  return {
+    id: r.id,
+    startedAt: r.startedAt.toISOString(),
+    finishedAt: iso(r.finishedAt),
+    status: r.status,
+    durationSec: r.finishedAt ? Math.round((r.finishedAt.getTime() - r.startedAt.getTime()) / 1000) : null,
+    counts,
+    error: r.error ? r.error.slice(0, 300) : null,
+  };
+}
+
+/** For /status: the latest runs and how fresh the data is. Rendered per request, not cached. */
+export async function getPipelineStatus(now = new Date()): Promise<PipelineStatus> {
+  const dayAgo = new Date(now.getTime() - 24 * 3600_000);
+  const [runs, stats, articlesLast24h] = await Promise.all([
+    prisma.pipelineRun.findMany({
+      select: { id: true, startedAt: true, finishedAt: true, status: true, counts: true, error: true },
+      orderBy: { startedAt: 'desc' },
+      take: 20,
+    }),
+    getSiteStats(),
+    prisma.article.count({ where: { ingestedAt: { gte: dayAgo } } }),
+  ]);
+  return { runs: runs.map(toRunView), stats, articlesLast24h };
+}
+
+/** For /api/health: the last successful run and the newest article. */
+export async function getHealth(): Promise<{ lastOkAt: string | null; latestArticleAt: string | null }> {
+  const [lastOk, latest] = await Promise.all([
+    prisma.pipelineRun.findFirst({
+      where: { status: { in: ['OK', 'PARTIAL'] } },
+      select: { finishedAt: true, startedAt: true },
+      orderBy: { startedAt: 'desc' },
+    }),
+    prisma.article.aggregate({ _max: { ingestedAt: true } }),
+  ]);
+  return {
+    lastOkAt: iso(lastOk?.finishedAt ?? lastOk?.startedAt),
+    latestArticleAt: iso(latest._max.ingestedAt),
+  };
+}

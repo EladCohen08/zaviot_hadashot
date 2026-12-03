@@ -1,0 +1,60 @@
+import Link from 'next/link';
+import { TOPICS } from '@/lib/topics';
+import type { StoryListItem, TopicSlug } from '@/lib/types';
+import { StoryList } from './StoryRow';
+
+/** Header + topic chips + rows: the shared frame of topic, blindspot and search pages. */
+export function ListPage({
+  kicker,
+  title,
+  intro,
+  stories,
+  active,
+  empty,
+  aside,
+}: {
+  kicker?: React.ReactNode;
+  title: string;
+  intro?: React.ReactNode;
+  stories: StoryListItem[];
+  active?: TopicSlug | 'all' | null;
+  empty: React.ReactNode;
+  aside?: React.ReactNode;
+}) {
+  const day = stories[0]?.updatedAt ?? null;
+  return (
+    <div className="wrap">
+      <header className="page-head">
+        {kicker ? <div className="kicker">{kicker}</div> : null}
+        <h1 className="h-xl">{title}</h1>
+        {intro ? <p className="lede">{intro}</p> : null}
+      </header>
+      <div className={aside ? 'two' : undefined}>
+        <div>
+          {active !== null && active !== undefined ? (
+            <nav className="cats" aria-label="נושאים">
+              <Link href="/" aria-current={active === 'all' ? 'page' : undefined}>
+                הכל
+              </Link>
+              {TOPICS.map((t) => (
+                <Link
+                  key={t.slug}
+                  href={`/topic/${t.slug}`}
+                  aria-current={active === t.slug ? 'page' : undefined}
+                >
+                  {t.label}
+                </Link>
+              ))}
+            </nav>
+          ) : null}
+          {stories.length > 0 ? (
+            <StoryList stories={stories} day={day} />
+          ) : (
+            <div className="empty">{empty}</div>
+          )}
+        </div>
+        {aside ? <aside className="side">{aside}</aside> : null}
+      </div>
+    </div>
+  );
+}

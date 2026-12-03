@@ -1,17 +1,20 @@
-import type { Metadata } from 'next';
+import Link from 'next/link';
 
-export const metadata: Metadata = {
-  title: 'דף לא נמצא | זוויות',
-};
+export const metadata = { title: 'הדף לא נמצא' };
 
 export default function NotFound() {
   return (
-    <div className="flex min-h-[60vh] flex-col items-center justify-center px-4">
-      <h1 className="text-2xl font-bold text-surface-900">404</h1>
-      <p className="mt-2 text-surface-600">הדף לא נמצא</p>
-      <a href="/" className="mt-4 text-[13px] text-[#6b7280] hover:text-[#9ca3af] hover:underline">
-        <span aria-hidden>→</span> ראשי
-      </a>
+    <div className="wrap empty">
+      <p className="kicker" style={{ justifyContent: 'center' }}>
+        404
+      </p>
+      <h1 className="h-l">הדף הזה לא נמצא</h1>
+      <p>
+        ייתכן שהסיפור אוחד עם סיפור אחר.{' '}
+        <Link href="/" className="u">
+          לעמוד הראשי
+        </Link>
+      </p>
     </div>
   );
 }

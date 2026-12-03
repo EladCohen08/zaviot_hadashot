@@ -1,0 +1,14 @@
+{
+  "$schema": "../../node_modules/@biomejs/biome/configuration_schema.json",
+  "root": false,
+  "extends": "//",
+  "files": { "includes": ["**", "!test-results", "!playwright-report", "!next-env.d.ts", "!app/icon.svg"] },
+  "linter": {
+    "rules": {
+      "style": { "noDescendingSpecificity": "off" },
+      "complexity": { "noImportantStyles": "off" },
+      "performance": { "noImgElement": "off" },
+      "a11y": { "useSemanticElements": "off" }
+    }
+  }
+}

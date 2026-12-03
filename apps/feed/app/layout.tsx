@@ -1,25 +1,60 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
+import { Frank_Ruhl_Libre, Heebo } from 'next/font/google';
+import { SiteFooter, SiteHeader } from '@/components/site/SiteHeader';
+import { THEME_SCRIPT } from '@/components/site/ThemeToggle';
+import { getSiteStats } from '@/lib/queries';
+import type { SiteStats } from '@/lib/types';
 import './globals.css';
-import { SplashScreen } from '@/components/SplashScreen';
-export const dynamic = 'force-dynamic';
+
+const serif = Frank_Ruhl_Libre({
+  subsets: ['hebrew', 'latin'],
+  weight: ['500', '600', '700', '900'],
+  variable: '--font-serif',
+  display: 'swap',
+});
+
+const sans = Heebo({
+  subsets: ['hebrew', 'latin'],
+  variable: '--font-sans',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
-  title: 'זוויות חדשות',
-  description: 'צפה באותו סיפור מכל המקורות — כמו Ground News בעברית.',
-  icons: { icon: '/favicon.ico', apple: '/favicon.png' },
+  metadataBase: new URL(process.env.SITE_URL ?? 'http://localhost:3002'),
+  title: { default: 'זוויות חדשות · אותו סיפור, מכל הזוויות', template: '%s · זוויות חדשות' },
+  description:
+    'כל הסיפורים החדשותיים בישראל, מקובצים מכל כלי התקשורת, עם פיזור הסיקור משמאל לימין ומה שכל צד מדגיש.',
+  openGraph: { locale: 'he_IL', siteName: 'זוויות חדשות', type: 'website' },
 };
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#faf9f6' },
+    { media: '(prefers-color-scheme: dark)', color: '#0e0e0d' },
+  ],
+};
+
+async function safeStats(): Promise<SiteStats | null> {
+  try {
+    return await getSiteStats();
+  } catch (e) {
+    console.error('layout: site stats unavailable', e);
+    return null;
+  }
+}
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const stats = await safeStats();
   return (
-    <html lang="he" dir="rtl">
+    <html lang="he" dir="rtl" className={`${serif.variable} ${sans.variable}`} suppressHydrationWarning>
       <head>
-        <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@200;300;400;500;600&display=swap" rel="stylesheet" />
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: constant theme bootstrap, no user input */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-screen overflow-visible text-zinc-200 dir-rtl bg-[#0A0A0A]">
-        <SplashScreen />
-        {children}
+      <body>
+        <SiteHeader stats={stats} />
+        <main id="main">{children}</main>
+        <SiteFooter />
       </body>
     </html>
   );
