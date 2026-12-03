@@ -39,6 +39,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaviot
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/zaviot
       NEXT_TELEMETRY_DISABLED: '1'
+      REVALIDATE_SECRET: ci-only-not-a-secret
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

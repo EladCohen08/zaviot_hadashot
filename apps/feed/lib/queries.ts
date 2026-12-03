@@ -116,13 +116,16 @@ export const getFlashes = cache(async (limit = 80): Promise<Flash[]> => {
     orderBy: [{ publishedAt: { sort: 'desc', nulls: 'last' } }, { ingestedAt: 'desc' }],
     take: limit,
   });
+  // Sorted again by the time shown (publish time, else ingest time), so an undated flash lands in place.
   return rows
     .filter((r) => !isJunkSource(r.source.name))
-    .map((r) => ({
+    .map((r) => ({ r, at: r.publishedAt ?? r.ingestedAt }))
+    .sort((a, b) => b.at.getTime() - a.at.getTime())
+    .map(({ r, at }) => ({
       id: r.id,
       title: r.title.trim(),
       url: r.url,
-      publishedAt: iso(r.publishedAt ?? r.ingestedAt),
+      publishedAt: at.toISOString(),
       outlet: toOutlet(r.source),
     }));
 });
@@ -195,16 +198,18 @@ function toRunView(r: {
 /** For /status: the latest runs and how fresh the data is. Rendered per request, not cached. */
 export async function getPipelineStatus(now = new Date()): Promise<PipelineStatus> {
   const dayAgo = new Date(now.getTime() - 24 * 3600_000);
-  const [runs, stats, articlesLast24h] = await Promise.all([
-    prisma.pipelineRun.findMany({
-      select: { id: true, startedAt: true, finishedAt: true, status: true, counts: true, error: true },
+  const runSelect = { id: true, startedAt: true, finishedAt: true, status: true, counts: true, error: true };
+  const [runs, lastOk, stats, articlesLast24h] = await Promise.all([
+    prisma.pipelineRun.findMany({ select: runSelect, orderBy: { startedAt: 'desc' }, take: 20 }),
+    prisma.pipelineRun.findFirst({
+      where: { status: { in: ['OK', 'PARTIAL'] } },
+      select: runSelect,
       orderBy: { startedAt: 'desc' },
-      take: 20,
     }),
     getSiteStats(),
     prisma.article.count({ where: { ingestedAt: { gte: dayAgo } } }),
   ]);
-  return { runs: runs.map(toRunView), stats, articlesLast24h };
+  return { runs: runs.map(toRunView), lastOk: lastOk ? toRunView(lastOk) : null, stats, articlesLast24h };
 }
 
 /** For /api/health: the last successful run and the newest article. */

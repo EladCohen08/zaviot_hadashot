@@ -49,3 +49,42 @@ test('topic, blindspot and search pages list stories', async ({ page }) => {
   await page.goto('/search?q=' + encodeURIComponent('טהרן'));
   await expect(page.locator('.row').first()).toContainText('טהרן');
 });
+
+test('mivzakim, sources, methodology and status render', async ({ page }) => {
+  await page.goto('/mivzakim');
+  await expect(page.locator('.flash')).toContainText(['אזעקות בגליל העליון']);
+  await page.goto('/sources');
+  await expect(page.locator('.table').first()).toContainText('הארץ');
+  await page.goto('/methodology');
+  await expect(page.locator('.stat .v').first()).toHaveText(/^0\.\d\d$/);
+  await page.goto('/status');
+  await expect(page.locator('.stat .v').first()).toHaveText('תקין');
+});
+
+test('health is 200 with a fresh run; revalidate refuses unsigned calls', async ({ request }) => {
+  const health = await request.get('/api/health');
+  expect(health.status()).toBe(200);
+  expect((await health.json()).db).toBe('up');
+  const unsigned = await request.post('/api/revalidate', { data: { ts: Math.floor(Date.now() / 1000) } });
+  expect([401, 503]).toContain(unsigned.status());
+});
+
+test('revalidate accepts a correctly signed call', async ({ request }) => {
+  const secret = process.env.REVALIDATE_SECRET;
+  test.skip(!secret, 'REVALIDATE_SECRET not set');
+  const { createHmac } = await import('node:crypto');
+  const body = JSON.stringify({ ts: Math.floor(Date.now() / 1000) });
+  const sig = `sha256=${createHmac('sha256', secret as string)
+    .update(body)
+    .digest('hex')}`;
+  const res = await request.post('/api/revalidate', {
+    data: body,
+    headers: { 'content-type': 'application/json', 'x-zaviot-signature': sig },
+  });
+  expect(res.status()).toBe(200);
+  const again = await request.post('/api/revalidate', {
+    data: body,
+    headers: { 'content-type': 'application/json', 'x-zaviot-signature': sig },
+  });
+  expect(again.status()).toBe(409);
+});

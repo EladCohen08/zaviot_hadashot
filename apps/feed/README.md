@@ -30,3 +30,27 @@ cd apps/feed
 npm run lint && npm run typecheck && npm test && npm run build
 DATABASE_URL=... node e2e/seed.mjs && npm run e2e   # needs a migrated + seeded DB
 ```
+
+## Contracts with the pipeline
+
+**Refresh after a run**: `POST /api/revalidate`
+
+```
+body:                {"ts": <unix seconds>}     (other keys are ignored)
+X-Zaviot-Signature:  sha256=<hex HMAC-SHA256(REVALIDATE_SECRET, raw body)>
+```
+
+200 refreshes every cached page. 401 means a bad signature or a `ts` more than 5 minutes off; 409 means the
+same signed body was already used (send a fresh `ts` each call); 503 means
+`REVALIDATE_SECRET` is not set. Python:
+`hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()`.
+
+**Uptime**: `GET /api/health` returns 200 when the DB answers and the last `OK`/`PARTIAL` pipeline run finished
+within `HEALTH_MAX_AGE_MIN` (default 60), else 503. The JSON shows which.
+
+| Env                  | Used by                                                              |
+| -------------------- | -------------------------------------------------------------------- |
+| `DATABASE_URL`       | every page                                                           |
+| `REVALIDATE_SECRET`  | `/api/revalidate` (same value as the pipeline's `REVALIDATE_SECRET`) |
+| `HEALTH_MAX_AGE_MIN` | `/api/health` (optional)                                             |
+| `SITE_URL`           | absolute URLs in metadata (optional)                                 |

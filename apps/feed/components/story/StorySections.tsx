@@ -226,7 +226,7 @@ export function OwnersTable({ story }: { story: StoryDetail }) {
                 {o.name}
                 {o.sector ? <span className="muted small"> · {o.sector}</span> : null}
               </td>
-              <td>{o.owner ?? '—'}</td>
+              <td>{o.owner ? <bdi>{o.owner}</bdi> : '—'}</td>
             </tr>
           ))}
         </tbody>

@@ -1595,3 +1595,20 @@ mark.r {
 .search.search-page input {
   font-size: 16px;
 }
+
+.flash-page {
+  max-width: 760px;
+  padding: 30px 0 70px;
+}
+.flash-page .flash {
+  font-size: 16px;
+  grid-template-columns: 56px 1fr;
+  padding: 12px 0;
+}
+.sources {
+  padding: 30px 0 70px;
+}
+
+.nowrap {
+  white-space: nowrap;
+}

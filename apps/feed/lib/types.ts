@@ -138,6 +138,8 @@ export interface SiteStats {
 
 export interface PipelineStatus {
   runs: PipelineRunView[];
+  /** The latest OK or PARTIAL run, even when it is older than the runs listed. */
+  lastOk: PipelineRunView | null;
   stats: SiteStats;
   articlesLast24h: number;
 }
