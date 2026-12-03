@@ -112,17 +112,43 @@ there). Native feeds that answer from both are enabled; the rest go through Goog
 | ice | none | primary | RSS stale (newest item > 24 h): off |
 | calcalist, kan, reshet-13, bhol, davar, makor-rishon, chabad-info, haipo, local-call, news1, bizportal | none | primary | 403 (Cloudflare/Akamai) or no feed |
 | glz, 103fm, sport1, idf | none | primary | no feed or sitemap; sport1 moved to sport1.maariv.co.il |
-| hamodia, haredim10 | none | off | DNS does not resolve and nothing in Google News: no source |
+| haredim10 | RSS (`ch10.co.il/feed/`, 10 items) | supplement | moved to ch10.co.il (old domain has no DNS); found by the keyword-search measurement below |
+| hamodia | none | off | DNS does not resolve and nothing in Google News: no source |
 
 Own feeds miss a lot even when they work: over a 6-hour window, Google News knew 568 articles from outlets
 with their own feeds that those feeds did not carry (maariv 79 of 86, n12 74 of 80, arutz-7 48 of 50, jdn 50 of
 52; ynet 9 of 68, kikar 3 of 83). That is why the Google `site:` feed is a supplement for most outlets and a
 fallback only where the outlet's sitemap already covers nearly everything (ynet, kikar).
 
+### Measured yield (local DB, real runs, 2026-12-03 evening)
+Eight runs 15 min apart (19:00-20:45 Israel time), 84-86 feeds each in 8-10 s, one failing feed (geektime,
+403 from this host only). After the first run each run stored 37-87 new articles (63 on average, ~98 % from
+curated outlets). `zaviot-coverage --hours 3`: 40 of 41 outlets yielded (all but hamodia); in the 100 steady
+minutes, 33 outlets did, led by israel-hayom 39, one 26, kipa 25, globes 22, kikar 21, n12 18; the 7 quiet
+ones (glz, idf, local-call, news1, mida, hamakom, geektime) post a few items a day. Before this work 10 outlets
+had a working feed of their own. Estimated miss rate against Google News: ~0.8 % (keyword measurement below).
+
 ### robots.txt
 `news.google.com/robots.txt` disallows `/rss` for all agents; Google still publishes these feeds for feed
 readers, and the pipeline used its topic feeds before this change. Outlet sitemaps are listed in each outlet's
 own robots.txt. Polling volume: about 46 Google requests per 15-minute run.
+
+### Google News keyword searches: not ported (measured)
+The old scraper ran 88 Hebrew keyword searches (`צה"ל`, `כנסת`, `כלכלה`, ...) on Google News. Measured on a real
+run (2026-12-03, 19:29 Israel time, right after an ingest run; a one-off script ran the results through this pipeline's own
+parse, prepare and `store_articles` in a rolled-back transaction), counting items published 20 min to 3 h before:
+
+| | items |
+|---|---|
+| keyword results in the window (85 of 88 queries answered) | 677 |
+| unique after dedupe | 387 |
+| already stored | 298 |
+| **new, from curated outlets** | **8**: 5 real (globes 1, haaretz 1, calcalist 2, israel-hayom 1), 2 haredim10 (fixed above), 1 bizportal tag page |
+| new, from non-curated sites | 81 (small sites; the topic feeds already bring the larger ones) |
+
+Curated outlets stored 664 articles in that window, so the keyword searches would close a ~0.8 % gap at the
+cost of 88 more Google requests per run (about 3x today's ~46, raising the risk of Google rate limits on every
+other feed). Not worth it; the one real gain, haredim10's new domain, is now a curated feed.
 
 ### Not done, and why
 - **Decoding Google redirect links** to the outlet's URL (`googlenewsdecoder`): works (needs the `SOCS`

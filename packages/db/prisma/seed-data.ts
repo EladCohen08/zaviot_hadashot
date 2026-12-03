@@ -500,14 +500,15 @@ export const OUTLETS: OutletSeed[] = [
   {
     slug: 'haredim10',
     name: 'חרדים10',
-    aliases: ['Haredim10', 'haredim10.co.il'],
-    domain: 'haredim10.co.il',
+    // moved from haredim10.co.il (DNS gone) to ch10.co.il; Google News names it חרדים10 (2026-12-03)
+    aliases: ['Haredim10', 'haredim10.co.il', 'ch10.co.il'],
+    domain: 'ch10.co.il',
     lean: 'CENTER_RIGHT',
     sector: 'HAREDI',
     owner: null,
     citation: 'HW:חרדים10',
-    google: 'off',
-    googleOffReason: 'site unreachable (DNS does not resolve, 2026-12-03) and absent from Google News',
+    // WordPress feed keeps the last 10 items (~3 h); homepage and sitemaps 403 to non-browsers
+    feeds: [{ url: 'https://ch10.co.il/feed/', articleKind: 'ARTICLE' }],
   },
   {
     slug: 'jdn',

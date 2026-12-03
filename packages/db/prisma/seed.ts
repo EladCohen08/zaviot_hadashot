@@ -102,7 +102,7 @@ async function upsertOutlet(db: pg.PoolClient, o: OutletSeed): Promise<{ id: str
     `UPDATE source_feed
         SET enabled = false, disabled_reason = 'not in the outlet seed (packages/db/prisma/seed-data.ts)',
             updated_at = now()
-      WHERE source_id = $1 AND enabled AND url <> ALL ($2::text[])`,
+      WHERE source_id = $1 AND url <> ALL ($2::text[])`,
     [id, feeds.map((f) => f.url)],
   );
   return { id, merged: others.length };
