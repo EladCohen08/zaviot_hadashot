@@ -25,8 +25,9 @@ Every run re-groups all articles of the last 72 hours (`grouping.py`, `stages/cl
 
 Picked over a dozen measured alternatives (tuned cosine, a learned online join, online pair-probability joins, a
 merge/split pass, a linear adapter, batch LightGBM, Louvain, pivot, single/complete linkage, LLM event keys, an
-LLM judge on near misses); the full table is in docs/clustering.md. LLM keys add ~0.04 F1 for ~$5-7 a month and
-are left out (a separate decision).
+LLM judge on near misses); the full table is in docs/clustering.md. LLM event keys gained 0.04 on dev but
+nothing on the held-out windows, for ~$5-7 a month; the LLM judge over-merged (G1 -0.11, G2 -0.02 on dev).
+Both left out.
 
 ## Consequences
 - Pairwise F1 on the held-out test windows 0.469 -> 0.637 (G3 busy weekday 0.875, G5 war day 0.512, G6 0.523);
