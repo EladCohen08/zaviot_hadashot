@@ -14,9 +14,11 @@ const f2 = (x: number) => x.toFixed(2);
 export default function MethodologyPage() {
   const windows = Object.values(baseline.windows);
   const articles = windows.reduce((n, w) => n + w.n_articles, 0);
-  const all = baseline.mean.all;
-  const quiet = baseline.windows.G2;
-  const war = baseline.windows.G4;
+  const held = windows.filter((w) => w.split === 'test');
+  const all = baseline.mean.test; // windows the grouping model never trained on
+  const quiet = baseline.windows.G3;
+  const war = baseline.windows.G5;
+  const s = baseline.settings;
   return (
     <div className="wrap">
       <header className="page-head">
@@ -52,18 +54,24 @@ export default function MethodologyPage() {
 
           <h2 id="grouping">1. איך כתבות הופכות לסיפור</h2>
           <ol>
+            <li>כל כותרת הופכת לווקטור משמעות בעזרת המודל הרב־לשוני bge-m3, שרץ אצלנו על מעבד רגיל.</li>
             <li>
-              כל כותרת הופכת לווקטור משמעות בעזרת המודל הרב־לשוני bge-m3, שרץ אצלנו על מעבד רגיל. הסף כויל על
-              כותרות בלבד, ולכן רק הכותרת נכנסת.
+              לכל כתבה אנחנו מוצאים את {s.neighbours} הכתבות הקרובות אליה ביותר מ־{s.window_hours} השעות
+              האחרונות: לפי משמעות הכותרת, ולפי מילים משותפות בכותרת ובפסקת הפתיחה.
             </li>
             <li>
-              כתבה חדשה מצטרפת לסיפור הקרוב אליה ביותר מבין הסיפורים שהיו פעילים ב־
-              {baseline.settings.window_hours} השעות האחרונות, אם הדמיון למרכז הסיפור הוא לפחות{' '}
-              <code>{baseline.settings.join_threshold}</code>. אחרת היא פותחת סיפור חדש.
+              לכל זוג כזה, מודל קטן מעריך את הסיכוי ששתי הכתבות מספרות על אותו אירוע: לפי דמיון הכותרות, מילים
+              משותפות, מספרים משותפים או סותרים, הפרש הזמנים, והאם זה אותו כלי תקשורת. המודל אומן על חלק מסט
+              הבדיקה בלבד; החלק האחר נשמר לבדיקה.
             </li>
             <li>
-              כתבה שהצטרפה בדמיון נמוך מ־<code>{OFF_TOPIC_BELOW}</code> מסומנת ״פחות קשור״ ומוצגת בדהייה, כדי
-              שיהיה ברור איפה המודל פחות בטוח.
+              הכתבות מתקבצות בהדרגה: שתי קבוצות מתאחדות כל עוד הסיכוי הממוצע על פני כל הזוגות ביניהן הוא לפחות{' '}
+              <code>{s.tau}</code>. כל ריצה מקבצת מחדש את כל החלון, כך שכתבה יכולה לעבור לסיפור שמתאים לה יותר
+              כשמגיע עוד דיווח.
+            </li>
+            <li>
+              כתבה שהכותרת שלה רחוקה משאר הסיפור (דמיון נמוך מ־<code>{OFF_TOPIC_BELOW}</code>) מסומנת ״פחות
+              קשור״ ומוצגת בדהייה, כדי שיהיה ברור איפה הקיבוץ פחות בטוח.
             </li>
             <li>סיפור מוצג רק אם לפחות שני מקורות שונים סיקרו אותו.</li>
           </ol>
@@ -73,9 +81,9 @@ export default function MethodologyPage() {
             בדקנו את הקיבוץ על {windows.length} חלונות אמיתיים של כתבות ({articles} כתבות), מסופי שבוע שקטים
             ועד יום פרוץ המלחמה. כל חלון חולק לסיפורים פעמיים, בנפרד, על ידי שני מודלי AI ממשפחות שונות לפי
             מדריך תיוג כתוב; כל מחלוקת ביניהם הוכרעה לפי הכללים, ומדגם של זוגות נבדק שוב בעיוורון. המדד הראשי
-            הוא F1 זוגי: בכל זוג כתבות ששייכות לאותו סיפור, או שהמודל איחד, נבדק אם המודל צדק. התוצאה הממוצעת:{' '}
-            <b className="num">{f2(all.pair_f1)}</b> (ביום רגיל {f2(quiet.pair_f1)}, ביום פרוץ המלחמה{' '}
-            {f2(war.pair_f1)}).
+            הוא F1 זוגי: בכל זוג כתבות ששייכות לאותו סיפור, או שהמודל איחד, נבדק אם המודל צדק. התוצאה הממוצעת
+            על {held.length} החלונות שהמודל לא ראה באימון: <b className="num">{f2(all.pair_f1)}</b> (ביום חול
+            עמוס {f2(quiet.pair_f1)}, ביום מלחמה {f2(war.pair_f1)}).
           </p>
           <p>
             הטעות העיקרית היא סיפורים שנשארים מפוצלים: {pct(all.pair_precision)} מהאיחודים נכונים, אבל רק{' '}
@@ -128,10 +136,10 @@ export default function MethodologyPage() {
             <ul className="prose small">
               <li>מודל: bge-m3, על מעבד</li>
               <li>
-                סף איחוד: <span className="num">{baseline.settings.join_threshold}</span>
+                סף איחוד: <span className="num">{s.tau}</span> (סיכוי ממוצע)
               </li>
               <li>
-                חלון זמן: <span className="num">{baseline.settings.window_hours}</span> שעות
+                חלון זמן: <span className="num">{s.window_hours}</span> שעות
               </li>
               <li>
                 נקודה עיוורת: <span className="num">≥{Math.round(BLINDSPOT_SHARE * 100)}%</span> מצד אחד

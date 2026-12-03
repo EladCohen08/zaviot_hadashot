@@ -197,7 +197,7 @@ def test_dead_feed_makes_the_run_partial() -> None:
     repo.feeds = [replace(f, last_ok_at=None) if f.id == "c14" else f for f in repo.feeds]
     out = run_once(
         repo,
-        Settings(join_threshold=0.95),
+        Settings(group_tau=1.01),
         embedder=FakeEmbedder(),
         summarizer=FakeSummarizer(),
         now=lambda: NOW,

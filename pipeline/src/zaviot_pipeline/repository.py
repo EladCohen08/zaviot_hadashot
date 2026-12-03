@@ -12,7 +12,6 @@ from typing import Any, Protocol
 import numpy as np
 import numpy.typing as npt
 
-from zaviot_pipeline.clustering import StorySeed
 from zaviot_pipeline.ingest.models import Feed, FetchResult, Item, Topic
 from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
 from zaviot_pipeline.ingest.prepare import SourceRow
@@ -29,24 +28,27 @@ class StoredArticles:
 
 @dataclass(frozen=True, slots=True)
 class ClusterArticle:
-    """An embedded article without a story. `at` = published_at, else ingested_at."""
+    """An embedded article of the grouping window. `at` = published_at, else ingested_at."""
 
     id: str
     title: str
+    lead: str | None
+    source_id: str
     at: dt.datetime
     topic: Topic | None
+    story_id: str | None  # the story it is in now (None: never grouped)
     vector: npt.NDArray[np.float32]
 
 
 @dataclass(frozen=True, slots=True)
 class StoryWrite:
-    """A story created or grown in this run. `id` is new for created stories."""
+    """A story created or changed in this run. `id` is new for created stories."""
 
     id: str
     created: bool
     title: str
     topic: Topic | None
-    centroid: npt.NDArray[np.float64]  # mean of member vectors
+    centroid: npt.NDArray[np.float64]  # mean of the member vectors in the window
     last_activity_at: dt.datetime
 
 
@@ -96,16 +98,16 @@ class Repository(Protocol):
     def save_embeddings(self, ids: Sequence[str], vectors: npt.NDArray[np.float32], model: str) -> None: ...
 
     # --- cluster
-    def articles_to_cluster(self, ingested_since: dt.datetime, limit: int) -> list[ClusterArticle]:
-        """Embedded articles without a story, ingested since the given time, oldest first."""
-        ...
-
-    def active_stories(self, active_since: dt.datetime) -> list[StorySeed]:
-        """Stories with a centroid and last activity at or after the given time (seeded as sum = mean * n)."""
+    def articles_to_group(
+        self, since: dt.datetime, unassigned_since: dt.datetime, limit: int
+    ) -> list[ClusterArticle]:
+        """Embedded articles published (else ingested) since `since`, plus embedded articles without a story
+        ingested since `unassigned_since`; the newest `limit` of them, returned oldest first."""
         ...
 
     def save_clusters(self, stories: Sequence[StoryWrite], members: Sequence[Membership]) -> None:
-        """Create/update stories, attach articles, recompute counts and decide which need a new summary."""
+        """Create/update stories, set each listed article's story (moving it if it was in another), refresh
+        the counts of every story that gained or lost articles and decide which need a new summary."""
         ...
 
     # --- summarize

@@ -11,7 +11,6 @@ from typing import Any
 
 import numpy as np
 
-from zaviot_pipeline.clustering import StorySeed
 from zaviot_pipeline.embedder import EmbeddingError, Vectors, check_vectors
 from zaviot_pipeline.ingest.models import Feed, FetchResult, Item
 from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
@@ -176,28 +175,32 @@ class FakeRepository:
             self.articles[aid]["embedding_model"] = model
 
     # --- cluster
-    def articles_to_cluster(self, ingested_since: dt.datetime, limit: int) -> list[ClusterArticle]:
+    def articles_to_group(
+        self, since: dt.datetime, unassigned_since: dt.datetime, limit: int
+    ) -> list[ClusterArticle]:
+        def at(a: dict[str, Any]) -> dt.datetime:
+            return a["published_at"] or a["ingested_at"]
+
         rows = [
             a
             for a in self.articles.values()
-            if a["story_id"] is None and a["embedding"] is not None and a["ingested_at"] >= ingested_since
+            if a["embedding"] is not None
+            and (at(a) >= since or (a["story_id"] is None and a["ingested_at"] >= unassigned_since))
         ]
-        rows.sort(key=lambda a: (a["published_at"] or a["ingested_at"], a["id"]))
+        rows.sort(key=lambda a: (at(a), a["id"]))
         return [
             ClusterArticle(
-                a["id"], a["title"], a["published_at"] or a["ingested_at"], a["topic"], a["embedding"]
+                a["id"],
+                a["title"],
+                a.get("lead"),
+                a["source_id"],
+                at(a),
+                a["topic"],
+                a["story_id"],
+                a["embedding"],
             )
-            for a in rows[:limit]
+            for a in rows[-limit:]
         ]
-
-    def active_stories(self, active_since: dt.datetime) -> list[StorySeed]:
-        out = []
-        for s in sorted(self.stories.values(), key=lambda s: (s["last_activity_at"], s["id"])):
-            n = sum(1 for a in self.articles.values() if a["story_id"] == s["id"])
-            if s["last_activity_at"] >= active_since and n:
-                mean = s["centroid"].astype(np.float16).astype(np.float64)
-                out.append(StorySeed(s["id"], mean * n, n, s["last_activity_at"].timestamp() / 3600))
-        return out
 
     def save_clusters(self, stories: Sequence[StoryWrite], members: Sequence[Membership]) -> None:
         self._maybe_fail("save_clusters")
@@ -217,17 +220,21 @@ class FakeRepository:
                 row = self.stories[s.id]
                 row["centroid"] = s.centroid
                 row["last_activity_at"] = max(row["last_activity_at"], s.last_activity_at)
+        touched = {s.id for s in stories} | {m.story_id for m in members}
         for m in members:
             a = self.articles[m.article_id]
-            if a["story_id"] is None:
-                a["story_id"], a["story_similarity"] = m.story_id, m.similarity
-        for s in stories:
-            row = self.stories[s.id]
-            arts = [a for a in self.articles.values() if a["story_id"] == s.id]
+            if a["story_id"] is not None:
+                touched.add(a["story_id"])
+            a["story_id"], a["story_similarity"] = m.story_id, m.similarity
+        for sid in sorted(touched):
+            row = self.stories[sid]
+            arts = [a for a in self.articles.values() if a["story_id"] == sid]
             row["article_count"] = len(arts)
             row["source_count"] = len({a["source_id"] for a in arts})
-            grew = row["summary"] is None or row["article_count"] >= row["summary_article_count"] + 3
-            row["summary_stale"] = row["summary_stale"] or (row["source_count"] >= 2 and grew)
+            if arts:
+                row["last_activity_at"] = max(a["published_at"] or a["ingested_at"] for a in arts)
+            changed = row["summary"] is None or abs(row["article_count"] - row["summary_article_count"]) >= 3
+            row["summary_stale"] = row["summary_stale"] or (row["source_count"] >= 2 and changed)
 
     # --- summarize
     def stories_to_summarize(self, active_since: dt.datetime, limit: int) -> list[StoryInput]:

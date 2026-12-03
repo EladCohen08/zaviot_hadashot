@@ -19,7 +19,6 @@ from pgvector.psycopg import register_vector
 from psycopg.rows import tuple_row
 from psycopg.types.json import Jsonb
 
-from zaviot_pipeline.clustering import StorySeed
 from zaviot_pipeline.ingest.models import ArticleKind, Feed, FeedType, FetchResult, Item, Topic
 from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
 from zaviot_pipeline.ingest.prepare import SourceRow, new_id
@@ -43,7 +42,8 @@ _CLOSE_IN_TIME = (
 # a transaction-mode pooler (Neon's -pooler host) drops session locks between statements.
 LOCK_KEY = 0x7A6176696F74
 
-# A new summary when a story shown on the site (>= 2 outlets) has none yet or grew by this many articles.
+# A new summary when a story shown on the site (>= 2 outlets) has none yet, or grew or shrank by this many
+# articles since its summary (regrouping can move articles out of a story too).
 RESUMMARISE_GROWTH = 3
 
 
@@ -303,40 +303,31 @@ class PostgresRepository:
             )
 
     # ------------------------------------------------------------------ cluster
-    def articles_to_cluster(self, ingested_since: dt.datetime, limit: int) -> list[ClusterArticle]:
+    def articles_to_group(
+        self, since: dt.datetime, unassigned_since: dt.datetime, limit: int
+    ) -> list[ClusterArticle]:
         rows = self.conn.execute(
-            """SELECT id, title, coalesce(published_at, ingested_at) AS at, topic::text, embedding
+            """SELECT id, title, lead, source_id, coalesce(published_at, ingested_at) AS at, topic::text,
+                      story_id, embedding
                FROM article
-               WHERE story_id IS NULL AND embedding IS NOT NULL AND ingested_at >= %s
-               ORDER BY at, id LIMIT %s""",
-            [ingested_since, limit],
+               WHERE embedding IS NOT NULL
+                 AND (coalesce(published_at, ingested_at) >= %s OR (story_id IS NULL AND ingested_at >= %s))
+               ORDER BY at DESC, id DESC LIMIT %s""",
+            [since, unassigned_since, limit],
+            binary=True,  # halfvec as 2 bytes a dimension, not text: ~12 MB a run for 6,000 articles
         ).fetchall()
         return [
             ClusterArticle(
                 id=str(r[0]),
                 title=str(r[1]),
-                at=cast(dt.datetime, r[2]),
-                topic=Topic(str(r[3])) if r[3] is not None else None,
-                vector=_np(r[4]),
+                lead=None if r[2] is None else str(r[2]),
+                source_id=str(r[3]),
+                at=cast(dt.datetime, r[4]),
+                topic=Topic(str(r[5])) if r[5] is not None else None,
+                story_id=None if r[6] is None else str(r[6]),
+                vector=_np(r[7]),
             )
-            for r in rows
-        ]
-
-    def active_stories(self, active_since: dt.datetime) -> list[StorySeed]:
-        rows = self.conn.execute(
-            """SELECT id, centroid, article_count, last_activity_at FROM story
-               WHERE centroid IS NOT NULL AND article_count > 0 AND last_activity_at >= %s
-               ORDER BY last_activity_at, id""",
-            [active_since],
-        ).fetchall()
-        return [
-            StorySeed(
-                story_id=str(r[0]),
-                centroid_sum=_np(r[1]).astype(np.float64) * int(cast(int, r[2])),
-                size=int(cast(int, r[2])),
-                last_hours=cast(dt.datetime, r[3]).timestamp() / 3600,
-            )
-            for r in rows
+            for r in reversed(rows)
         ]
 
     def save_clusters(self, stories: Sequence[StoryWrite], members: Sequence[Membership]) -> None:
@@ -364,16 +355,32 @@ class PostgresRepository:
                    WHERE id = %(id)s""",
                 [p for p, s in zip(params, stories, strict=True) if not s.created],
             )
+            # stories that lose an article get their counts refreshed too
+            cur.execute(
+                """SELECT DISTINCT story_id FROM article
+                   WHERE id = ANY(%s::text[]) AND story_id IS NOT NULL""",
+                [[m.article_id for m in members]],
+            )
+            ids = sorted(
+                {str(r[0]) for r in cur.fetchall()} | {s.id for s in stories} | {m.story_id for m in members}
+            )
             cur.executemany(
-                "UPDATE article SET story_id = %s, story_similarity = %s WHERE id = %s AND story_id IS NULL",
+                "UPDATE article SET story_id = %s, story_similarity = %s WHERE id = %s",
                 [(m.story_id, m.similarity, m.article_id) for m in members],
             )
-            ids = [s.id for s in stories]
             cur.execute("SELECT refresh_story_stats(%s::text[])", [ids])
+            # newest member time: a story that lost its newest article must not keep sorting as fresh
+            cur.execute(
+                """UPDATE story s SET last_activity_at = m.at
+                   FROM (SELECT story_id, max(coalesce(published_at, ingested_at)) AS at FROM article
+                         WHERE story_id = ANY(%s::text[]) GROUP BY story_id) m
+                   WHERE s.id = m.story_id AND s.last_activity_at IS DISTINCT FROM m.at""",
+                [ids],
+            )
             cur.execute(
                 """UPDATE story SET summary_stale = summary_stale OR (
                        source_count >= 2
-                       AND (summary IS NULL OR article_count >= summary_article_count + %s))
+                       AND (summary IS NULL OR abs(article_count - summary_article_count) >= %s))
                    WHERE id = ANY(%s::text[])""",
                 [RESUMMARISE_GROWTH, ids],
             )

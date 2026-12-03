@@ -22,7 +22,6 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from zaviot_pipeline.clustering import cluster_labels
 from zaviot_pipeline.config import Settings
 from zaviot_pipeline.embedder import SentenceTransformerEmbedder
 from zaviot_pipeline.evaluation.fixture import (
@@ -32,26 +31,29 @@ from zaviot_pipeline.evaluation.fixture import (
     VectorStore,
     Window,
     load_fixture,
+    window_articles,
 )
 from zaviot_pipeline.evaluation.metrics import cluster_scores, gold_labels
+from zaviot_pipeline.grouping import PairModel
+from zaviot_pipeline.grouping import group as group_articles
 
 TOLERANCE = 0.02
 GUARDED = ("pair_f1", "bcubed_f1")
 REPORTED = ("pair_precision", "pair_recall", "pair_f1", "bcubed_f1", "ceaf_e", "pair_f1_wo_largest")
 
 
-def group(w: Window, store: VectorStore, settings: Settings) -> npt.NDArray[np.int64]:
+def group(w: Window, store: VectorStore, settings: Settings, model: PairModel) -> npt.NDArray[np.int64]:
     """The production grouping of one window: story label per article."""
-    vecs = store.get(w.titles)
-    return cluster_labels(
-        vecs, w.hours, threshold=settings.join_threshold, window_hours=settings.window_hours
+    g = group_articles(
+        window_articles(w, store), model, window_hours=settings.window_hours, tau=settings.group_tau
     )
+    return g.labels
 
 
-def evaluate(fx: Fixture, store: VectorStore, settings: Settings) -> dict[str, Any]:
+def evaluate(fx: Fixture, store: VectorStore, settings: Settings, model: PairModel) -> dict[str, Any]:
     windows: dict[str, dict[str, Any]] = {}
     for w in fx.windows:
-        pred = group(w, store, settings)
+        pred = group(w, store, settings, model)
         gold = gold_labels(len(w.articles), w.groups)
         m = w.scored
         windows[w.name] = {"split": w.split, **cluster_scores(pred[m], gold[m]).as_dict()}
@@ -60,7 +62,12 @@ def evaluate(fx: Fixture, store: VectorStore, settings: Settings) -> dict[str, A
         names = [n for n, s in windows.items() if split in ("all", s["split"])]
         mean[split] = {k: float(np.mean([windows[n][k] for n in names])) for k in REPORTED}
     return {
-        "settings": {"join_threshold": settings.join_threshold, "window_hours": settings.window_hours},
+        "settings": {
+            "method": "pair model + average linkage",
+            "tau": model.tau if settings.group_tau is None else settings.group_tau,
+            "neighbours": model.k,
+            "window_hours": settings.window_hours,
+        },
         "windows": windows,
         "mean": mean,
     }
@@ -146,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         store = VectorStore.from_npz(VECTORS_PATH)
 
-    result = evaluate(fx, store, settings)
+    result = evaluate(fx, store, settings, PairModel.load())
     baseline = json.loads(BASELINE_PATH.read_text()) if BASELINE_PATH.exists() else None
     report = render(result, baseline)
     print(report)

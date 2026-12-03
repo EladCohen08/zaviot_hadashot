@@ -8,6 +8,7 @@ import numpy as np
 from zaviot_pipeline.config import Settings
 from zaviot_pipeline.evaluation.cli import compare, evaluate, main
 from zaviot_pipeline.evaluation.fixture import BASELINE_PATH, VectorStore, load_fixture
+from zaviot_pipeline.grouping import PairModel
 
 
 def test_fixture_shape() -> None:
@@ -32,7 +33,7 @@ def test_fixture_shape() -> None:
 
 def test_committed_vectors_reproduce_baseline() -> None:
     base = json.loads(BASELINE_PATH.read_text())
-    r = evaluate(load_fixture(), VectorStore.from_npz(), Settings())
+    r = evaluate(load_fixture(), VectorStore.from_npz(), Settings(), PairModel.load())
     assert compare(r, base) == []
     assert abs(r["mean"]["all"]["pair_f1"] - base["mean"]["all"]["pair_f1"]) < 1e-9
 
@@ -48,10 +49,10 @@ def test_compare_flags_a_drop() -> None:
 
 
 def test_cli_check_fails_when_grouping_is_broken(monkeypatch: Any) -> None:
-    monkeypatch.setenv("JOIN_THRESHOLD", "0.3")  # chains everything together
+    monkeypatch.setenv("GROUP_TAU", "0.0")  # merges every candidate pair: chains everything together
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     assert main(["--check"]) == 1
-    monkeypatch.delenv("JOIN_THRESHOLD")
+    monkeypatch.delenv("GROUP_TAU")
     assert main(["--check"]) == 0
 
 

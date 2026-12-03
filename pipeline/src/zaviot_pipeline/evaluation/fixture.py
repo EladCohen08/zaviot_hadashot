@@ -22,6 +22,7 @@ import numpy as np
 import numpy.typing as npt
 
 from zaviot_pipeline.embedder import Embedder
+from zaviot_pipeline.grouping import GroupArticle
 from zaviot_pipeline.text import embedding_text
 
 DATA = Path(str(resources.files("zaviot_pipeline.evaluation") / "data"))
@@ -131,3 +132,12 @@ class VectorStore:
                 "run `uv run zaviot-eval --refresh-vectors`"
             )
         return np.stack([self._table[text_key(t)] for t in texts])
+
+
+def window_articles(w: Window, store: VectorStore) -> list[GroupArticle]:
+    """A window as the grouping input production builds from the database."""
+    vecs = store.get(w.titles)
+    return [
+        GroupArticle(a.id, a.title, a.lead, a.hours, a.source, v)
+        for a, v in zip(w.articles, vecs, strict=True)
+    ]

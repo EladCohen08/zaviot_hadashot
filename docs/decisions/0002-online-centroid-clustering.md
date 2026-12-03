@@ -1,6 +1,6 @@
 # 0002. Story grouping: bge-m3 + online centroid clustering (72 h, cos >= 0.64)
 
-Date: 2026-12-03 · Status: accepted
+Date: 2026-12-03 · Status: superseded by [0008](0008-window-regrouping.md)
 
 ## Context
 The old grouping (fine-tuned XLM-R cross-encoder with a 0.84–0.90 bar, Leiden CPM, a 0.25 centroid fallback)

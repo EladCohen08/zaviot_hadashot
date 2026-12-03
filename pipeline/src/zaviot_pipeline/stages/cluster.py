@@ -1,90 +1,98 @@
-"""Stage 3: attach every embedded, unassigned article to a story (one transaction).
+"""Stage 3: group the articles of the last `window_hours` into stories (one transaction).
 
-Loads the stories active around the new articles, runs the same `OnlineClusterer` the eval scores, and
-writes back new stories, grown centroids and memberships. Selection is by state (`story_id IS NULL`), so a
-crashed run leaves the articles unassigned and the next run assigns them."""
+Every run re-groups the whole window with `grouping.group`, the code `zaviot-eval` scores: a learned
+same-story probability for candidate article pairs, then average linkage (docs/clustering.md).
+Re-deciding the window lets a later article connect two earlier ones, and lets an article move when new
+reporting shows where it belongs. Each group keeps the story id most of its articles already had
+(`carry_story_ids`); other groups become new stories. Only articles whose story changed are written.
+Articles older than the window keep their story.
+"""
 
 from __future__ import annotations
 
 import datetime as dt
 import logging
 from collections import Counter
+from functools import cache
 
 import numpy as np
 
-from zaviot_pipeline.clustering import OnlineClusterer
 from zaviot_pipeline.config import Settings
+from zaviot_pipeline.grouping import GroupArticle, PairModel, carry_story_ids, group, similarity_to_rest
 from zaviot_pipeline.ingest.prepare import new_id
 from zaviot_pipeline.repository import ClusterArticle, Membership, Repository, StoryWrite
 
 log = logging.getLogger(__name__)
 
-# Articles ingested longer ago than this are never clustered (the v1 backlog, or a pipeline outage this long).
-CLUSTER_LOOKBACK = dt.timedelta(days=7)
+# An article embedded late (an outage, a backfill) whose time is already outside the window is still
+# grouped if it was ingested this recently; older ones (the v1 backlog) are left alone.
+UNASSIGNED_LOOKBACK = dt.timedelta(days=7)
+
+
+@cache
+def shipped_model() -> PairModel:
+    return PairModel.load()
 
 
 def _hours(t: dt.datetime) -> float:
     return t.timestamp() / 3600
 
 
-def _from_hours(h: float) -> dt.datetime:
-    return dt.datetime.fromtimestamp(h * 3600, tz=dt.UTC)
-
-
-def run_cluster(repo: Repository, settings: Settings, *, now: dt.datetime | None = None) -> dict[str, int]:
+def run_cluster(
+    repo: Repository, settings: Settings, *, now: dt.datetime | None = None, model: PairModel | None = None
+) -> dict[str, int]:
     now = now or dt.datetime.now(dt.UTC)
-    articles = repo.articles_to_cluster(now - CLUSTER_LOOKBACK, settings.cluster_cap_per_run)
-    if not articles:
-        return {"clustered": 0, "stories_new": 0, "stories_grown": 0}
     window = dt.timedelta(hours=settings.window_hours)
-    earliest = min(a.at for a in articles)
-    seeds = repo.active_stories(earliest - window)
+    arts = repo.articles_to_group(now - window, now - UNASSIGNED_LOOKBACK, settings.cluster_cap_per_run)
+    if not any(a.story_id is None for a in arts):
+        return {"clustered": 0, "stories_new": 0, "stories_grown": 0, "moved": 0, "window": len(arts)}
 
-    dim = articles[0].vector.shape[0]
-    c = OnlineClusterer(dim, threshold=settings.join_threshold, window_hours=settings.window_hours)
-    c.load(seeds)
-    n_seeded = c.n_clusters
-    vecs = np.stack([a.vector for a in articles])
-    hours = np.array([_hours(a.at) for a in articles])
-    assignments = c.add_many(vecs, hours)
+    g = group(
+        [GroupArticle(a.id, a.title, a.lead, _hours(a.at), a.source_id, a.vector) for a in arts],
+        model or shipped_model(),
+        window_hours=settings.window_hours,
+        tau=settings.group_tau,
+    )
+    carried = carry_story_ids(g.labels, [a.story_id for a in arts])
+    sids = [c or new_id() for c in carried]
 
-    first_member: dict[int, ClusterArticle] = {}
-    members_by_cluster: dict[int, list[ClusterArticle]] = {}
-    for a, asg in sorted(zip(articles, assignments, strict=True), key=lambda p: p[0].at):
-        first_member.setdefault(asg.cluster, a)
-        members_by_cluster.setdefault(asg.cluster, []).append(a)
-
-    story_ids: dict[int, str] = {}
-    stories: list[StoryWrite] = []
-    for k, members in members_by_cluster.items():
-        created = k >= n_seeded
-        sid = new_id() if created else c.story_ids[k]
-        assert sid is not None
-        story_ids[k] = sid
-        topics = Counter(m.topic for m in members if m.topic is not None)
+    members_of: dict[int, list[ClusterArticle]] = {}
+    for a, k in zip(arts, g.labels.tolist(), strict=True):
+        members_of.setdefault(k, []).append(a)
+    changed = sorted({k for a, k in zip(arts, g.labels.tolist(), strict=True) if a.story_id != sids[k]})
+    stories = []
+    for k in changed:
+        ms = members_of[k]  # oldest first
+        topics = Counter(m.topic for m in ms if m.topic is not None)
         stories.append(
             StoryWrite(
-                id=sid,
-                created=created,
-                title=first_member[k].title,
+                id=sids[k],
+                created=carried[k] is None,
+                title=ms[0].title,  # used for new stories only; a summary replaces it
                 topic=topics.most_common(1)[0][0] if topics else None,
-                centroid=c.centroid(k),
-                last_activity_at=_from_hours(c.last_hours(k)),
+                centroid=np.mean([m.vector for m in ms], axis=0, dtype=np.float64),
+                last_activity_at=max(m.at for m in ms),
             )
         )
+    sim = similarity_to_rest(g.labels, np.stack([a.vector for a in arts]))
     members = [
-        Membership(a.id, story_ids[asg.cluster], asg.similarity)
-        for a, asg in zip(articles, assignments, strict=True)
+        Membership(a.id, sids[k], s)
+        for a, k, s in zip(arts, g.labels.tolist(), sim, strict=True)
+        if a.story_id != sids[k]
     ]
     with repo.transaction():
         repo.save_clusters(stories, members)
 
+    known = set(carried) - {None}
+    new_ids = {a.id for a in arts if a.story_id is None}
     counts = {
-        "clustered": len(articles),
+        "clustered": len(new_ids),  # articles placed for the first time
+        "joined_existing": sum(1 for m in members if m.article_id in new_ids and m.story_id in known),
+        "moved": sum(1 for m in members if m.article_id not in new_ids),
         "stories_new": sum(s.created for s in stories),
         "stories_grown": sum(not s.created for s in stories),
-        "stories_active": n_seeded,
-        "joined_existing": sum(1 for asg in assignments if asg.cluster < n_seeded),
+        "window": len(arts),
+        "pairs": g.n_pairs,
     }
     log.info("cluster %s", counts)
     return counts

@@ -31,7 +31,7 @@ def go(repo: FakeRepository, **kw: object) -> RunOutcome:
         "fetcher": fixture_fetcher(MAPPING),
         "page_fetcher": no_pages,
     } | kw
-    return run_once(repo, Settings(join_threshold=0.95), **params)  # type: ignore[arg-type]
+    return run_once(repo, Settings(group_tau=1.01), **params)  # type: ignore[arg-type]
 
 
 def test_full_run_records_counts_and_releases_lock() -> None:
@@ -86,10 +86,10 @@ def test_no_key_and_quota_do_not_fail_the_run() -> None:
     repo = make_repo()
     repo.now = NOW
     repo.leans = {"s-ynet": "CENTER", "s-maariv": "RIGHT"}
-    # stories with >= 2 outlets exist only if something joins; a low threshold makes that happen
+    # stories with >= 2 outlets exist only if something joins; tau 0 merges every candidate pair
     out = run_once(
         repo,
-        Settings(join_threshold=-1.0),
+        Settings(group_tau=0.0),
         embedder=FakeEmbedder(),
         summarizer=None,
         now=lambda: NOW,

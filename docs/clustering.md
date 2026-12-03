@@ -3,7 +3,7 @@
 Zaviot shows one card per news *story* with every outlet's headline under it. Grouping is the product: too loose
 and unrelated events share a card, too strict and the same event appears five times.
 
-## The pipeline (`pipeline/src/zaviot_pipeline/clustering.py`)
+## The pipeline before ADR 0008 (online centroid clustering, since replaced by `grouping.py`)
 
 ```
 new article ─ embed headline with BAAI/bge-m3 (dense, CPU, L2-normalised, float16 in Postgres)

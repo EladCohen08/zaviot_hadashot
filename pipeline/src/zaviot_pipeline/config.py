@@ -22,10 +22,10 @@ class Settings(BaseSettings):
     embed_threads: int | None = None
     embed_cap_per_run: int = 1000  # the v1 backlog (15k rows) drains over several runs, after new rows
 
-    # --- story clustering
-    join_threshold: float = 0.64
-    window_hours: float = 72.0
-    cluster_cap_per_run: int = 5000
+    # --- story grouping (docs/clustering.md; the pair model is grouping_model.json)
+    window_hours: float = 72.0  # every run re-groups the articles of this window
+    group_tau: float | None = None  # overrides the model's merge threshold (tests, experiments)
+    cluster_cap_per_run: int = 12000  # newest articles of the window grouped per run (~2,000 a day)
 
     # --- ingest
     fetch_timeout_s: float = 15.0

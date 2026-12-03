@@ -25,8 +25,8 @@ A run: advisory lock → `pipeline_run` row → ingest → embed → cluster →
 | `DATABASE_URL` | required | Direct (non-pooled) Postgres URL: the advisory lock needs a session |
 | `GEMINI_API_KEY` | unset | Without it, stories stay `summary_stale` and the run still succeeds |
 | `SUMMARY_MODEL`, `SUMMARY_CAP_PER_RUN` | `gemini-3.5-flash-lite`, 40 | |
-| `JOIN_THRESHOLD`, `WINDOW_HOURS` | 0.64, 72 | Story grouping (docs/clustering.md) |
-| `EMBED_CAP_PER_RUN`, `CLUSTER_CAP_PER_RUN` | 1000, 5000 | Backlog is worked off over several runs |
+| `WINDOW_HOURS`, `GROUP_TAU` | 72, unset | Story grouping re-groups this window each run; `GROUP_TAU` overrides the trained merge threshold (docs/clustering.md) |
+| `EMBED_CAP_PER_RUN`, `CLUSTER_CAP_PER_RUN` | 1000, 12000 | Embed backlog is worked off over several runs; grouping takes the newest 12,000 window articles |
 | `MODEL_CACHE_DIR` / `HF_HOME` | HF default | Where bge-m3 (~2.3 GB) is cached |
 | `REVALIDATE_URL`, `REVALIDATE_SECRET` | unset | Signed POST to the site after a good run (ADR 0005) |
 | `HEALTHCHECK_URL` | unset | Pinged after each run, `/fail` on failure |
@@ -35,14 +35,14 @@ A run: advisory lock → `pipeline_run` row → ingest → embed → cluster →
 
 | Module | Role |
 |---|---|
-| `config.py` | Settings from env (`DATABASE_URL`, `JOIN_THRESHOLD`, `GEMINI_API_KEY`, …) |
+| `config.py` | Settings from env (`DATABASE_URL`, `WINDOW_HOURS`, `GEMINI_API_KEY`, …) |
 | `text.py` | Cleaning, the dedupe key, the junk filter, gershayim normalisation |
 | `embedder.py` | `Embedder` protocol and the bge-m3 implementation; errors raise, never zero-fill |
-| `clustering.py` | Online centroid clustering, shared by production and the eval |
+| `grouping.py`, `grouping_model.json` | Story grouping: pair model (logistic regression on 7 features) + sparse average linkage over the window, shared by production and the eval |
 | `ingest/` | Feeds → items: `fetch` (httpx, conditional GET, retries, Retry-After, per-host cap, run budget), `parse` (feedparser + Israeli-feed quirks, Google News source split), `sitemap` (Google News sitemaps), `prepare` (junk, age, outlet resolution, batch dedupe incl. Google copies), `pages` (article page → lead, og:image, paywall flag), `syndication` (same lead at two outlets), `coverage` (`zaviot-coverage`). See [docs/ingest.md](../docs/ingest.md) |
 | `repository.py`, `db.py` | The `Repository` protocol and its psycopg 3 implementation (plain SQL against schema v2, one transaction per stage) |
 | `stages/` | `ingest` (fallback selection → fetch → parse → prepare → store, feed health and dead feeds), `embed`, `cluster`, `summarize` |
 | `summarizer.py` | `Summarizer` protocol, Gemini with a response schema, the StorySummaryV1 JSON (refs → article ids, framing by our leans) |
 | `runner.py`, `cli.py` | `zaviot-pipeline run`: lock, run row, stages, notify |
-| `evaluation/` | `zaviot-eval`: pairwise / B-cubed F1 and pair AUC on the committed fixture, CI guard |
+| `evaluation/` | `zaviot-eval`: pairwise / B-cubed F1 and CEAF-e on the committed gold set, CI guard; `train_grouping` refits the pair model on the dev windows |
 | `research/` | The old labelling and pair-mining scripts from `apps/ai`, kept for reference (not linted or tested) |

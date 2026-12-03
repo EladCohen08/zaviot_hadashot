@@ -5,17 +5,21 @@ from __future__ import annotations
 import datetime as dt
 
 import numpy as np
+from pgvector import HalfVector
 
 from tests.fakes import FakeEmbedder
+from tests.test_stages import cos_model
 from zaviot_pipeline.config import Settings
 from zaviot_pipeline.db import PostgresRepository
 from zaviot_pipeline.ingest.models import ArticleKind, Item, Topic
 from zaviot_pipeline.ingest.prepare import SourceRow
+from zaviot_pipeline.repository import Membership
 from zaviot_pipeline.stages.cluster import run_cluster
 from zaviot_pipeline.stages.embed import run_embed
 
 NOW = dt.datetime.now(dt.UTC)
-S = Settings(join_threshold=0.8)
+S = Settings(window_hours=72)
+M = cos_model()
 
 
 def store(repo: PostgresRepository, *rows: tuple[str, str, int]) -> list[str]:
@@ -52,7 +56,7 @@ def test_embed_cluster_round_trip(repo: PostgresRepository) -> None:
     (model,) = repo.conn.execute("SELECT DISTINCT embedding_model FROM article").fetchone() or ("",)
     assert model == "BAAI/bge-m3"
 
-    c = run_cluster(repo, S, now=NOW)
+    c = run_cluster(repo, S, now=NOW, model=M)
     assert (c["clustered"], c["stories_new"]) == (3, 2)
     rows: dict[str, str] = {
         str(a): str(s)
@@ -61,7 +65,7 @@ def test_embed_cluster_round_trip(repo: PostgresRepository) -> None:
     assert rows[a1] == rows[a2] != rows[a3]
     story = repo.conn.execute(
         """SELECT title, topic::text, article_count, source_count, count_unrated, summary_stale,
-                  first_source_id, last_activity_at, centroid IS NOT NULL
+                  first_source_id, last_activity_at, centroid
            FROM story WHERE id = %s""",
         [rows[a1]],
     ).fetchone()
@@ -70,19 +74,23 @@ def test_embed_cluster_round_trip(repo: PostgresRepository) -> None:
     last = story[7]
     assert isinstance(last, dt.datetime)
     assert abs((last - (NOW - dt.timedelta(minutes=59))).total_seconds()) < 1
-    assert story[8] is True
+    expected = emb.embed(["iran: missiles", "iran: sirens"]).astype(np.float64).mean(0)
+    centroid = story[8]
+    assert isinstance(centroid, HalfVector)
+    np.testing.assert_allclose(centroid.to_numpy(), expected, atol=2e-3)
     single = repo.conn.execute("SELECT summary_stale FROM story WHERE id = %s", [rows[a3]]).fetchone()
     assert single == (False,)
 
-    # the stored centroid seeds the next run: a third outlet joins the same story
-    seeds = {s.story_id: s for s in repo.active_stories(NOW - dt.timedelta(days=3))}
-    assert seeds[rows[a1]].size == 2
-    expected = emb.embed(["iran: missiles", "iran: sirens"]).astype(np.float64).sum(0)
-    np.testing.assert_allclose(seeds[rows[a1]].centroid_sum, expected, atol=2e-3)
+    # the window read returns each article with its lead, outlet and current story
+    win = {a.id: a for a in repo.articles_to_group(NOW - dt.timedelta(hours=72), NOW, 100)}
+    assert (win[a1].story_id, win[a1].source_id, win[a1].lead) == (rows[a1], "ynet", None)
+    assert [a.id for a in win.values()] == [a1, a2, a3]  # oldest first
+    np.testing.assert_allclose(win[a1].vector, emb.embed(["iran: missiles"])[0], atol=2e-3)
 
+    # a later run: a third outlet joins the same story
     [a4] = store(repo, ("iran: interceptions", "maariv", 3))
     run_embed(repo, emb, S)
-    c2 = run_cluster(repo, S, now=NOW)
+    c2 = run_cluster(repo, S, now=NOW, model=M)
     assert c2["joined_existing"] == 1
     got = repo.conn.execute(
         "SELECT a.story_id, s.article_count, s.count_right FROM article a JOIN story s ON s.id = a.story_id "
@@ -90,15 +98,55 @@ def test_embed_cluster_round_trip(repo: PostgresRepository) -> None:
         [a4],
     ).fetchone()
     assert got == (rows[a1], 3, 1)
-    assert run_cluster(repo, S, now=NOW)["clustered"] == 0
+    assert run_cluster(repo, S, now=NOW, model=M)["clustered"] == 0
+
+
+def test_moving_an_article_refreshes_both_stories(repo: PostgresRepository) -> None:
+    seed_sources(repo)
+    a1, a2, a3 = store(
+        repo, ("iran: missiles", "ynet", 0), ("iran: sirens", "walla", 1), ("budget: vote", "maariv", 2)
+    )
+    run_embed(repo, FakeEmbedder(dim=1024), S)
+    run_cluster(repo, S, now=NOW, model=M)
+    s_iran, s_budget = (
+        str((repo.conn.execute("SELECT story_id FROM article WHERE id = %s", [a]).fetchone() or [""])[0])
+        for a in (a1, a3)
+    )
+    # regrouping decided the newest Iran article belongs with the budget story: move it
+    with repo.transaction():
+        repo.save_clusters([], [Membership(a2, s_budget, 0.5)])
+    rows = repo.conn.execute("SELECT id, article_count, last_activity_at FROM story").fetchall()
+    got = {str(r[0]): (r[1], r[2]) for r in rows}
+    published = {str(r[0]): r[1] for r in repo.conn.execute("SELECT id, published_at FROM article")}
+    assert got[s_iran] == (1, published[a1])  # lost its newest article: no longer sorts as fresh
+    assert got[s_budget] == (2, published[a3])
+    # and back, plus the budget article: the emptied story keeps its row at 0 articles
+    with repo.transaction():
+        repo.save_clusters([], [Membership(a2, s_iran, 0.5), Membership(a3, s_iran, 0.5)])
+    counts = {str(r[0]): r[1] for r in repo.conn.execute("SELECT id, article_count FROM story")}
+    assert counts == {s_iran: 3, s_budget: 0}
+    stale = repo.conn.execute("SELECT summary_stale FROM story WHERE id = %s", [s_iran]).fetchone()
+    assert stale == (True,)
 
 
 def test_backlog_older_than_lookback_is_not_clustered(repo: PostgresRepository) -> None:
     seed_sources(repo)
     [aid] = store(repo, ("old: news", "ynet", 0))
-    repo.conn.execute("UPDATE article SET ingested_at = now() - interval '30 days' WHERE id = %s", [aid])
+    repo.conn.execute(
+        "UPDATE article SET ingested_at = now() - interval '30 days', published_at = ingested_at - interval "
+        "'30 days' WHERE id = %s",
+        [aid],
+    )
     run_embed(repo, FakeEmbedder(dim=1024), S)
-    assert run_cluster(repo, S, now=NOW)["clustered"] == 0
+    assert run_cluster(repo, S, now=NOW, model=M)["clustered"] == 0
+
+
+def test_late_article_outside_the_window_is_still_grouped(repo: PostgresRepository) -> None:
+    seed_sources(repo)
+    [aid] = store(repo, ("late: news", "ynet", 0))
+    repo.conn.execute("UPDATE article SET published_at = now() - interval '5 days' WHERE id = %s", [aid])
+    run_embed(repo, FakeEmbedder(dim=1024), S)
+    assert run_cluster(repo, S, now=NOW, model=M)["clustered"] == 1
 
 
 def test_embed_order_recent_oldest_first_then_backlog(repo: PostgresRepository) -> None:
