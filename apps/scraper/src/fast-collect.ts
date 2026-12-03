@@ -1,10 +1,6 @@
-/**
- * High-velocity "dumb" harvester: 10k+ articles as fast as possible.
- * No LLM. Wide-net discovery, max concurrency, createMany with topic PENDING.
- */
 import 'dotenv/config';
 import pLimit from 'p-limit';
-import { prisma, DiscoveryMethod } from '../../../packages/db/src';
+import { prisma, DiscoveryMethod, type Prisma } from '../../../packages/db/src';
 import {
   buildGoogleNewsRssUrls,
   parseGoogleNewsRssXml,
@@ -12,167 +8,41 @@ import {
 } from './lib/scrapers/google-news-rss';
 import type { ArticleOutput } from './types';
 
-const RSS_TIMEOUT_MS = 5000;
-const CONCURRENCY = 10;
+const RSS_TIMEOUT_MS = 8000;
+const CONCURRENCY = 15;
 const CONCURRENCY_HALF = 5;
 const BACKOFF_AFTER_429_MS = 30_000;
-const DASHBOARD_INTERVAL_MS = 5000;
-const BURST_SIZE = 10;
+const DASHBOARD_INTERVAL_MS = 3000;
+const BURST_SIZE = 20;
 
-/** At least 10 keywords per category: Hebrew terms, politicians, sports, cities, tech. */
 const topicSeeds: Record<string, string[]> = {
-  'Military / Security': [
-    'צה"ל',
-    'חיל האוויר',
-    'מלחמה',
-    'פיקוד העורף',
-    'חמאס',
-    'חיזבאללה',
-    'גדוד',
-    'מבצע',
-    'טנק',
-    'רקטות',
-    'מגן',
-  ],
-  Politics: [
-    'כנסת',
-    'ממשלה',
-    'נתניהו',
-    'חקיקה',
-    'בנט',
-    'לפיד',
-    'גנץ',
-    'הרצוג',
-    'קואליציה',
-    'אופוזיציה',
-    'ח"כ',
-  ],
-  Economy: [
-    'בנק ישראל',
-    'ריבית',
-    'כלכלה',
-    'אינפלציה',
-    'בורסה',
-    'דירה',
-    'משכנתא',
-    'שקל',
-    'עבודה',
-    'משכורות',
-    'מחירים',
-  ],
-  Technology: [
-    'הייטק',
-    'סטארטאפ',
-    'טכנולוגיה',
-    'בינה מלאכותית',
-    'AI',
-    'אפל',
-    'גוגל',
-    'מייקרוסופט',
-    'חדשנות',
-    'אפליקציה',
-    'סיליקון ואדי',
-  ],
-  Cyber: [
-    'סייבר',
-    'האקרים',
-    'נוזקה',
-    'אבטחת מידע',
-    'רansomware',
-    'דליפת מידע',
-    'פישינג',
-    'אבטחת סייבר',
-    'פריצה',
-  ],
-  Sports: [
-    'כדורגל',
-    'כדורסל',
-    'ליגת העל',
-    'מכבי תל אביב',
-    'הפועל',
-    'בני יהודה',
-    'מכבי חיפה',
-    'מכבי פתח תקווה',
-    'אלופת',
-    'גביע',
-    'נבחרת',
-  ],
-  Health: [
-    'משרד הבריאות',
-    'רופא',
-    'בית חולים',
-    'תרופה',
-    'קורונה',
-    'חיסון',
-    'מחלה',
-    'בריאות',
-    'רפואה',
-    'קופת חולים',
-  ],
-  Environment: [
-    'אקלים',
-    'התחממות גלובלית',
-    'סביבה',
-    'זיהום',
-    'מחזור',
-    'אנרגיה מתחדשת',
-    'שמש',
-    'טבע',
-  ],
-  Crime: [
-    'משטרה',
-    'מעצר',
-    'פלילי',
-    'בית משפט',
-    'חקירה',
-    'תאונה',
-    'רצח',
-    'שוד',
-  ],
-  International: [
-    'ארה"ב',
-    'אירופה',
-    'או"ם',
-    'חוץ',
-    'טראמפ',
-    'ביידן',
-    'אוקראינה',
-    'רוסיה',
-    'נאט"ו',
-  ],
-  'Society / Culture': [
-    'חינוך',
-    'תרבות',
-    'אקדמיה',
-    'רווחה',
-    'סטודנטים',
-    'אוניברסיטה',
-    'קולנוע',
-    'מוזיקה',
-  ],
-  'Transportation / Infrastructure': [
-    'תחבורה ציבורית',
-    'רכבת',
-    'כביש',
-    'תשתיות',
-    'פקק',
-    'אוטובוס',
-    'רכבת ישראל',
-    'כביש 6',
-  ],
+  'Military / Security': ['צה"ל', 'ביטחון', 'מלחמה', 'צבא', 'פיקוד', 'טרור', 'גבול', 'חטיבה', 'פעולה', 'מבצע'],
+  'Politics': ['ממשלה', 'כנסת', 'חוק', 'פוליטיקה', 'שרים', 'בחירות', 'מפלגה', 'קואליציה', 'אופוזיציה', 'ח"כ'],
+  'Economy': ['כלכלה', 'משק', 'בנק', 'כסף', 'עסקים', 'שוק', 'מחירים', 'השקעות', 'תעסוקה', 'מס'],
+  'Technology': ['טכנולוגיה', 'הייטק', 'אפליקציה', 'מחשבים', 'סייבר', 'רשת', 'סטארטאפ', 'חדשנות', 'תוכנה'],
+  'Sports': ['ספורט', 'כדורגל', 'כדורסל', 'אליפות', 'ליגה', 'משחק', 'קבוצה', 'שחקן', 'תחרות', 'ניצחון'],
+  'Health': ['בריאות', 'רפואה', 'בית חולים', 'מחלה', 'טיפול', 'משרד הבריאות', 'תרופה', 'חיסון', 'רופא'],
+  'Society / Culture': ['חברה', 'חינוך', 'תרבות', 'ישראל', 'אנשים', 'קהילה', 'משפחה', 'פנאי', 'אומנות', 'חג'],
+  'International': ['עולם', 'ארה"ב', 'אירופה', 'בינלאומי', 'מדינה', 'חוץ', 'נשיא', 'דיפלומטיה', 'סנקציות'],
+  'Crime / Law': ['משטרה', 'משפט', 'פלילי', 'חקירה', 'בית משפט', 'חוק', 'מאסר', 'עורך דין', 'תביעה'],
 };
+
+const TOPIC_URLS = [
+  'https://news.google.com/rss/headlines/section/topic/NATION?hl=iw&gl=IL&ceid=IL:iw',
+  'https://news.google.com/rss/headlines/section/topic/WORLD?hl=iw&gl=IL&ceid=IL:iw',
+  'https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=iw&gl=IL&ceid=IL:iw',
+  'https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=iw&gl=IL&ceid=IL:iw',
+  'https://news.google.com/rss/headlines/section/topic/ENTERTAINMENT?hl=iw&gl=IL&ceid=IL:iw',
+  'https://news.google.com/rss/headlines/section/topic/SPORTS?hl=iw&gl=IL&ceid=IL:iw',
+  'https://news.google.com/rss/headlines/section/topic/SCIENCE?hl=iw&gl=IL&ceid=IL:iw',
+  'https://news.google.com/rss/headlines/section/topic/HEALTH?hl=iw&gl=IL&ceid=IL:iw',
+];
 
 const USER_AGENTS = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15',
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edge/120.0.0.0',
-  'Mozilla/5.0 (compatible; NewsAggregator/1.0)',
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0',
 ];
 
 class RateLimit429Error extends Error {
@@ -182,17 +52,25 @@ class RateLimit429Error extends Error {
   }
 }
 
+/** Strip query params and trailing slash for stable dedup and DB lookups. */
+function normalizeUrl(rawUrl: string): string {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return rawUrl || '';
+  let u = rawUrl.trim();
+  const q = u.indexOf('?');
+  if (q !== -1) u = u.slice(0, q);
+  return u.replace(/\/+$/, '') || u;
+}
+
 function formatDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Last 30 days as daily after/before windows. */
 function getDateWindows(): DateRange[] {
   const windows: DateRange[] = [];
   const dayMs = 24 * 60 * 60 * 1000;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 90; i++) {
     const before = new Date(today.getTime() - i * dayMs);
     const after = new Date(today.getTime() - (i + 1) * dayMs);
     windows.push({ after: formatDate(after), before: formatDate(before) });
@@ -200,14 +78,30 @@ function getDateWindows(): DateRange[] {
   return windows;
 }
 
-/** All (keyword, dateRange) pairs for permutation. */
-function buildPermutationList(): Array<{ keyword: string; dateRange: DateRange }> {
+function shuffle<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+type FetchTask =
+  | { type: 'search'; keyword: string; category: string; dateRange: DateRange }
+  | { type: 'topic'; url: string };
+
+function buildPermutationList(): FetchTask[] {
   const windows = getDateWindows();
-  const list: Array<{ keyword: string; dateRange: DateRange }> = [];
-  for (const keywords of Object.values(topicSeeds)) {
+  const list: FetchTask[] = [];
+
+  for (const url of TOPIC_URLS) {
+    list.push({ type: 'topic', url });
+  }
+
+  for (const [category, keywords] of Object.entries(topicSeeds)) {
     for (const keyword of keywords) {
       for (const dateRange of windows) {
-        list.push({ keyword, dateRange });
+        list.push({ type: 'search', keyword, category, dateRange });
       }
     }
   }
@@ -221,11 +115,7 @@ function nextUserAgent(): string {
   return ua;
 }
 
-/** Fetch one RSS URL with 5s timeout and rotating UA. Throws RateLimit429Error on 429. */
-async function fetchOneRss(
-  url: string,
-  dateRange: DateRange
-): Promise<ArticleOutput[]> {
+async function fetchOneRss(url: string): Promise<ArticleOutput[]> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), RSS_TIMEOUT_MS);
   try {
@@ -235,9 +125,12 @@ async function fetchOneRss(
     });
     clearTimeout(timeoutId);
     if (res.status === 429) throw new RateLimit429Error();
-    if (!res.ok) return [];
+    if (!res.ok) {
+      return [];
+    }
     const xml = await res.text();
-    return parseGoogleNewsRssXml(xml, { dateRange });
+    const parsed = await parseGoogleNewsRssXml(xml);
+    return parsed;
   } catch (err) {
     clearTimeout(timeoutId);
     if (err instanceof RateLimit429Error) throw err;
@@ -245,30 +138,32 @@ async function fetchOneRss(
   }
 }
 
-async function ensureGoogleNewsSource() {
-  return prisma.source.upsert({
-    where: { name: 'Google News' },
-    update: {},
-    create: {
-      id: 'google-news',
-      name: 'Google News',
-      homepage_url: 'https://news.google.com',
-      discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
-      discovery_url: 'https://news.google.com/rss?hl=iw&gl=IL&ceid=IL:iw',
-      article_url_pattern: '^https?://news\\.google\\.com/rss/articles/.+',
-    },
-  });
+function normalizeSourceName(raw?: string): string {
+  return (raw || 'Unknown').trim() || 'Unknown';
+}
+
+function sourceNameToId(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9\u0590-\u05ff\-]/g, '');
+  return slug ? `source-${slug}` : 'source-unknown';
 }
 
 async function main(): Promise<void> {
   const startTime = Date.now();
-  const googleNewsSource = await ensureGoogleNewsSource();
-  const sourceId = googleNewsSource.id;
+  const sourceNameToDbId = new Map<string, string>();
 
   const permutation = buildPermutationList();
+  console.log(`[COLLECTOR] Starting — ${permutation.length} total requests queued`);
+
   const globalSeenSet = new Set<string>();
   let totalInserted = 0;
+  let totalFetched = 0;
+  let totalRequests = 0;
   let activeRequests = 0;
+  let errorCount = 0;
   let lastTotalInserted = 0;
   let lastSpeedTime = Date.now();
   let articlesPerSec = 0;
@@ -276,29 +171,10 @@ async function main(): Promise<void> {
   const limitHalf = pLimit(CONCURRENCY_HALF);
   let useHalfSpeed = false;
 
-  async function runOne(item: { keyword: string; dateRange: DateRange }): Promise<ArticleOutput[]> {
-    activeRequests += 1;
-    try {
-      const urls = buildGoogleNewsRssUrls(
-        { queries: [item.keyword] },
-        item.dateRange
-      );
-      const url = urls[0];
-      if (!url) return [];
-      return await fetchOneRss(url, item.dateRange);
-    } catch (err) {
-      if (err instanceof RateLimit429Error) throw err;
-      return [];
-    } finally {
-      activeRequests -= 1;
-    }
-  }
-
-  /** Dashboard every 5s. */
   const dashboardInterval = setInterval(async () => {
     const [total, pending] = await Promise.all([
       prisma.article.count(),
-      prisma.article.count({ where: { topic: 'PENDING' } }),
+      prisma.article.count({ where: { category: 'PENDING' } }),
     ]).catch(() => [0, 0] as const);
 
     const now = Date.now();
@@ -309,8 +185,10 @@ async function main(): Promise<void> {
       lastSpeedTime = now;
     }
     const speedStr = articlesPerSec > 0 ? articlesPerSec.toFixed(1) : '0';
+    const progress = `${totalRequests}/${permutation.length}`;
+    const elapsed2 = ((Date.now() - startTime) / 1000).toFixed(0);
     console.log(
-      `[COLLECTOR] Total in DB: ${total} | PENDING: ${pending} | Speed: ${speedStr} art/sec | Active Requests: ${activeRequests}`
+      `[COLLECTOR] DB: ${total} | PENDING: ${pending} | Inserted: ${totalInserted} | Fetched: ${totalFetched} | Req: ${progress} | Speed: ${speedStr}/s | Active: ${activeRequests} | Errors: ${errorCount} | ${elapsed2}s`
     );
   }, DASHBOARD_INTERVAL_MS);
 
@@ -321,39 +199,116 @@ async function main(): Promise<void> {
       const tasks = batch.map((item) =>
         limiter(async () => {
           try {
-            return await runOne(item);
+            activeRequests += 1;
+            let url = '';
+            if (item.type === 'topic') {
+              url = item.url;
+            } else {
+              const urls = buildGoogleNewsRssUrls({ queries: [item.keyword] }, item.dateRange);
+              url = urls[0];
+            }
+
+            if (!url) return [];
+            totalRequests += 1;
+            const articles = await fetchOneRss(url);
+            totalFetched += articles.length;
+            return articles.map((a) => ({
+              ...a,
+              category: item.type === 'search' ? item.category : 'General',
+            }));
           } catch (err) {
             if (err instanceof RateLimit429Error) {
+              console.warn(`[COLLECTOR] 429 — backing off ${BACKOFF_AFTER_429_MS / 1000}s`);
               useHalfSpeed = true;
               await new Promise((r) => setTimeout(r, BACKOFF_AFTER_429_MS));
+            } else {
+              errorCount += 1;
             }
             return [];
+          } finally {
+            activeRequests -= 1;
           }
         })
       );
 
       const results = await Promise.all(tasks);
       const flat = results.flat();
+
+      // Derive a representative homepage URL per source from article links.
+      const sourceHomepages = new Map<string, string>();
+      for (const a of flat) {
+        const name = normalizeSourceName(a.source);
+        if (sourceHomepages.has(name)) continue;
+        try {
+          const u = new URL(a.link);
+          sourceHomepages.set(name, u.origin);
+        } catch {
+          // ignore malformed URLs
+        }
+      }
+
+      // BULK SOURCE PROCESSING
+      const uniqueSourceNames = [...new Set(flat.map((a) => normalizeSourceName(a.source)))];
+      const newSourceNames = uniqueSourceNames.filter((name) => !sourceNameToDbId.has(name));
+      
+      if (newSourceNames.length > 0) {
+        const newSources = newSourceNames.map((name) => {
+          const id = sourceNameToId(name);
+          const homepage: string | null = sourceHomepages.get(name) ?? null;
+          return {
+            id,
+            name,
+            homepage_url: homepage,
+            discovery_method: DiscoveryMethod.GOOGLE_NEWS_RSS,
+            discovery_url: '',
+            article_url_pattern: '.*',
+          };
+        });
+
+        await prisma.source.createMany({
+          data: newSources as Prisma.SourceCreateManyInput[],
+          skipDuplicates: true,
+        });
+        
+        const insertedSources = await prisma.source.findMany({
+          where: { name: { in: newSourceNames } },
+          select: { id: true, name: true }
+        });
+        
+        for (const s of insertedSources) {
+          sourceNameToDbId.set(s.name, s.id);
+        }
+      }
+
       const toInsert: Array<{
         url: string;
         title: string;
-        content_plain: string;
         published_at: Date | null;
         source_id: string;
-        topic: string;
+        category: string;
       }> = [];
+
       for (const a of flat) {
-        if (globalSeenSet.has(a.link)) continue;
-        globalSeenSet.add(a.link);
+        const normUrl = normalizeUrl(a.link);
+        if (globalSeenSet.has(normUrl)) continue;
+        globalSeenSet.add(normUrl);
+
+        const normalizedName = normalizeSourceName(a.source);
+        const sourceId = sourceNameToDbId.get(normalizedName);
+        if (!sourceId) {
+          // Safety: if we somehow didn't create a Source row, skip instead of falling back to Google News.
+          return;
+        }
+
         toInsert.push({
-          url: a.link,
+          url: normUrl,
           title: a.title,
-          content_plain: '',
-          published_at: a.pubDate ? new Date(a.pubDate) : null,
+          published_at: a.pubDate ? new Date(a.pubDate) : new Date(),
           source_id: sourceId,
-          topic: 'PENDING',
+          category: (a as { category?: string }).category ?? 'General',
         });
       }
+
       if (toInsert.length > 0) {
         const result = await prisma.article.createMany({
           data: toInsert,
@@ -367,16 +322,16 @@ async function main(): Promise<void> {
   }
 
   const total = await prisma.article.count();
-  const pending = await prisma.article.count({ where: { topic: 'PENDING' } });
+  const pending = await prisma.article.count({ where: { category: 'PENDING' } });
   const duration = ((Date.now() - startTime) / 1000).toFixed(1);
   console.log(
-    `[COLLECTOR] Done in ${duration}s | Total in DB: ${total} | PENDING: ${pending} | Inserted this run: ${totalInserted}`
+    `[COLLECTOR] Done in ${duration}s | Total in DB: ${total} | PENDING: ${pending} | Inserted: ${totalInserted} | Fetched: ${totalFetched} | Errors: ${errorCount}`
   );
 }
 
 main()
   .catch((err) => {
-    console.error(err);
+    console.error('[COLLECTOR] Fatal error:', err);
     process.exitCode = 1;
   })
   .finally(() => prisma.$disconnect());

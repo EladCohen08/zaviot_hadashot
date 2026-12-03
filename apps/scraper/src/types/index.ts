@@ -11,6 +11,8 @@ export interface MatchResult {
 export interface ExtractedArticle {
   title: string;
   contentPlain: string;
+  /** Best-effort lead image for the article (e.g. og:image). */
+  topImageUrl?: string;
   /** Final URL after redirects (e.g. from Google News redirect). */
   finalUrl?: string;
 }
@@ -22,6 +24,8 @@ export interface ArticleOutput {
   pubDate: string;
   lede: string;
   source: string;
+  /** Optional best-effort image (e.g. RSS enclosure / media:content). */
+  imageUrl?: string;
 }
 
 /**

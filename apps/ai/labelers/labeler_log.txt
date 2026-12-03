@@ -1,0 +1,5 @@
+nohup: ignoring input
+Traceback (most recent call last):
+  File "/home/elad/projects/zaviot_hadashot/apps/ai/labelers/gemini_massive_labeler.py", line 15, in <module>
+    from google import genai
+ModuleNotFoundError: No module named 'google'

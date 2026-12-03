@@ -26,6 +26,119 @@ const TITLE_BLACKLIST_SUBSTRINGS = [
 
 const MIN_CONTENT_LENGTH = 400;
 
+/** URL path/query patterns that usually indicate ads, trackers, or placeholders — not article images. */
+const AD_OR_TRACKING_URL_PATTERNS = [
+  /\/ad(s)?\//i,
+  /\/banner/i,
+  /doubleclick/i,
+  /googlead(s)?/i,
+  /googlesyndication/i,
+  /facebook\.com\/tr/i,
+  /\/pixel/i,
+  /tracking/i,
+  /analytics/i,
+  /1x1/i,
+  /placeholder/i,
+  /pixel\.gif/i,
+  /spacer/i,
+  /clear\.gif/i,
+  /blank\.gif/i,
+  /\/icon[s]?\//i,
+  /\/sprite/i,
+  /\/button[s]?\//i,
+  /\/logo[s]?\//i,
+  /gravatar/i,
+  /avatar/i,
+  /favicon/i,
+  /share.*\.(png|jpg|gif)/i,
+  /widget/i,
+];
+
+/** Class/id substrings that suggest the image is not main article content (ad, logo, social, etc.). */
+const AD_OR_DECORATIVE_CLASS_ID = [
+  'ad-', 'ads-', 'banner', 'promo', 'sidebar', 'social', 'share-', 'logo', 'icon', 'button', 'sprite', 'tracking', 'widget', 'avatar', 'gravatar', 'comment', 'author-avatar',
+];
+
+function isLikelyAdOrNonContentImage(
+  src: string,
+  classAndId?: string
+): boolean {
+  if (!src || typeof src !== 'string') return true;
+  const urlLower = src.toLowerCase().trim();
+  if (!/^https?:\/\//.test(src) && !src.startsWith('//')) {
+    // relative URL is ok, we'll resolve it
+  }
+  for (const re of AD_OR_TRACKING_URL_PATTERNS) {
+    if (re.test(urlLower)) return true;
+  }
+  if (classAndId) {
+    const combined = classAndId.toLowerCase();
+    for (const sub of AD_OR_DECORATIVE_CLASS_ID) {
+      if (combined.includes(sub)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Find the best candidate image inside HTML that looks like article content (not ad/tracker/logo).
+ * Prefers the largest image (by width × height when available) from the main article body.
+ * Resolves relative URLs with baseUrl.
+ */
+function findFirstContentImageInHtml(html: string, baseUrl: string): string | undefined {
+  try {
+    const $ = cheerio.load(html);
+    const imgs = $('img').toArray();
+
+    let bestUrl: string | undefined;
+    let bestArea = 0;
+
+    for (const el of imgs) {
+      const src = $(el).attr('src')?.trim();
+      if (!src) continue;
+      const classAndId = [$(el).attr('class'), $(el).attr('id')].filter(Boolean).join(' ');
+      if (isLikelyAdOrNonContentImage(src, classAndId)) continue;
+
+      let absolute: string;
+      try {
+        absolute = new URL(src, baseUrl).href;
+      } catch {
+        continue;
+      }
+      if (!/^https?:\/\//.test(absolute)) continue;
+
+      // Estimate size from attributes/styles if available; otherwise treat as small but valid.
+      const widthAttr = $(el).attr('width') ?? $(el).attr('data-width') ?? undefined;
+      const heightAttr = $(el).attr('height') ?? $(el).attr('data-height') ?? undefined;
+
+      let area = 1;
+      const parsedWidth = widthAttr ? parseInt(widthAttr, 10) : NaN;
+      const parsedHeight = heightAttr ? parseInt(heightAttr, 10) : NaN;
+
+      if (!Number.isNaN(parsedWidth) && !Number.isNaN(parsedHeight)) {
+        area = parsedWidth * parsedHeight;
+      } else {
+        const style = $(el).attr('style') ?? '';
+        const widthMatch = style.match(/width:\s*(\d+)px/i);
+        const heightMatch = style.match(/height:\s*(\d+)px/i);
+        if (widthMatch && heightMatch) {
+          area = parseInt(widthMatch[1], 10) * parseInt(heightMatch[1], 10);
+        }
+      }
+
+      if (!bestUrl || area > bestArea) {
+        bestUrl = absolute;
+        bestArea = area;
+      }
+    }
+
+    return bestUrl;
+  } catch {
+    // ignore
+  }
+  return undefined;
+}
+
 const BROWSER_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
@@ -56,7 +169,19 @@ function extractIsraelHayom(html: string, url: string): ExtractedArticle | null 
         $('meta[property="og:title"]').attr('content')?.trim() ||
         $('title').text().trim() ||
         url;
-      return { title: rawTitle, contentPlain: text };
+      const ogImage =
+        $('meta[property="og:image"]').attr('content')?.trim() ||
+        $('meta[property="og:image:secure_url"]').attr('content')?.trim() ||
+        $('meta[name="twitter:image"]').attr('content')?.trim() ||
+        $('meta[name="twitter:image:src"]').attr('content')?.trim();
+      let topImageUrl =
+        ogImage && /^https?:\/\//.test(ogImage) ? ogImage : undefined;
+      // Fallback: first content-like image inside the article body (skip ads/logos)
+      if (!topImageUrl) {
+        const bodyHtml = el.html();
+        if (bodyHtml) topImageUrl = findFirstContentImageInHtml(bodyHtml, url);
+      }
+      return { title: rawTitle, contentPlain: text, topImageUrl };
     }
   }
   return null;
@@ -96,6 +221,22 @@ export function extractArticleFromHtml(html: string, url: string): ExtractedArti
     const titleLower = rawTitle.toLowerCase();
     const textContent = article.textContent?.trim() ?? '';
 
+    const doc = dom.window.document;
+    const ogImage =
+      doc.querySelector('meta[property="og:image"]')?.getAttribute('content')?.trim() ||
+      doc.querySelector('meta[property="og:image:secure_url"]')?.getAttribute('content')?.trim() ||
+      doc.querySelector('meta[name="twitter:image"]')?.getAttribute('content')?.trim() ||
+      doc.querySelector('meta[name="twitter:image:src"]')?.getAttribute('content')?.trim() ||
+      undefined;
+    let topImageUrl = (article as { image?: string | null }).image ?? ogImage;
+    if (topImageUrl && !/^https?:\/\//.test(topImageUrl)) {
+      topImageUrl = undefined;
+    }
+    // Fallback: first content-like image inside the article body (skip ads/trackers/logos)
+    if (!topImageUrl && (article as { content?: string }).content) {
+      topImageUrl = findFirstContentImageInHtml((article as { content: string }).content, url);
+    }
+
     if (
       TITLE_BLACKLIST_SUBSTRINGS.some((blacklisted) => titleLower.includes(blacklisted))
     ) {
@@ -111,7 +252,7 @@ export function extractArticleFromHtml(html: string, url: string): ExtractedArti
       return null;
     }
 
-    return { title: rawTitle, contentPlain: textContent };
+    return { title: rawTitle, contentPlain: textContent, topImageUrl: topImageUrl ?? undefined };
   } catch (err) {
     logger.error({ err, url }, 'Error while extracting article from HTML');
     return null;

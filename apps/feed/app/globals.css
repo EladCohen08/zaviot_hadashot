@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-heebo: 'Heebo', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+@layer base {
+  html {
+    @apply antialiased;
+    overflow: visible;
+  }
+  body {
+    @apply bg-[#0A0A0A] text-zinc-200;
+    font-family: var(--font-heebo);
+    overflow: visible;
+  }
+}
+
+/* RTL-friendly for Hebrew content */
+[dir="rtl"] {
+  text-align: right;
+}
+
+/* Smooth focus for accessibility */
+a:focus-visible,
+button:focus-visible {
+  @apply outline-2 outline-offset-2 outline-accent;
+}

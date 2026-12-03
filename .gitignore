@@ -1,7 +1,41 @@
+# --- Dependencies & Environments ---
 node_modules/
 dist/
+venv/
+**/venv/
+.venv/
+env/
+
+# --- Python Junk ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# --- Next.js & Web Build ---
+.next/
+out/
+.vercel
+
+# --- Environment & Secrets ---
 .env
+.env.*
+!.env.example
 local_cache/
 storage/
+
+# --- Logs, System & IDEs ---
 *.log
 .DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# --- Models & Large Data ---
+models/
+*.safetensors
+*.onnx
+*.zip
+*.sql
+!packages/db/prisma/migrations/**/*.sql

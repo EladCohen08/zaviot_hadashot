@@ -8,7 +8,22 @@ export const SIMILARITY_THRESHOLD = 0.85;
 const STORY_LOOKBACK_HOURS = 48;
 
 /**
- * Dot product of two normalized vectors equals cosine similarity.
+ * L2-normalize a vector and return as Float32Array.
+ * Use when loading embeddings from DB that may be legacy (unnormalized); ensures dot product = cosine.
+ */
+export function l2NormalizeToFloat32Array(arr: number[]): Float32Array {
+  const n = arr.length;
+  let sumSq = 0;
+  for (let i = 0; i < n; i++) sumSq += arr[i] * arr[i];
+  const norm = Math.sqrt(sumSq) || 1;
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) out[i] = arr[i] / norm;
+  return out;
+}
+
+/**
+ * Dot product of two L2-normalized vectors = cosine similarity.
+ * Embeddings are normalized in the embed service (server.py); no normalization here.
  */
 export function cosineSimilarity(a: number[], b: number[]): number {
   if (a.length !== b.length) return 0;
@@ -18,14 +33,18 @@ export function cosineSimilarity(a: number[], b: number[]): number {
 }
 
 /**
- * Float32Array-optimized dot product for cosine similarity.
- * Maximizes CPU cache hits by using TypedArray memory layout.
+ * Dot product for L2-normalized Float32Array vectors (= cosine similarity).
+ * 4x loop unrolling for speed. Vectors are normalized by the embed service (server.py).
  */
 export function cosineSimilarityTyped(a: Float32Array, b: Float32Array): number {
   if (a.length !== b.length) return 0;
   const len = a.length;
   let dot = 0;
-  for (let i = 0; i < len; i++) {
+  let i = 0;
+  for (; i + 3 < len; i += 4) {
+    dot += a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2] + a[i + 3] * b[i + 3];
+  }
+  for (; i < len; i++) {
     dot += a[i] * b[i];
   }
   return Math.max(-1, Math.min(1, dot));
@@ -59,7 +78,8 @@ export async function matchOrCreateStory(
     for (const story of recentStories) {
       const emb = story.embedding as number[] | null;
       if (!emb || !Array.isArray(emb)) continue;
-      const score = cosineSimilarity(articleEmbedding, emb);
+      const normEmb = Array.from(l2NormalizeToFloat32Array(emb));
+      const score = cosineSimilarity(articleEmbedding, normEmb);
       if (score > bestScore) {
         bestScore = score;
         bestStory = { id: story.id, title: story.title };
