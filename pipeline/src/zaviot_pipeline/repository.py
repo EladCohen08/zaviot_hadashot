@@ -3,12 +3,17 @@ the Prisma-owned schema (packages/db); tests use an in-memory fake."""
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
-from zaviot_pipeline.ingest.models import Feed, FetchResult, Item
+import numpy as np
+import numpy.typing as npt
+
+from zaviot_pipeline.clustering import StorySeed
+from zaviot_pipeline.ingest.models import Feed, FetchResult, Item, Topic
 from zaviot_pipeline.ingest.prepare import SourceRow
 
 
@@ -17,6 +22,36 @@ class StoredArticles:
     inserted: list[tuple[str, Item]]  # (new article id, item)
     upgraded: int  # Google News rows whose URL was replaced by the outlet's own link
     skipped: int  # already stored (same URL, or same outlet + title in the last 72 h)
+
+
+@dataclass(frozen=True, slots=True)
+class ClusterArticle:
+    """An embedded article without a story. `at` = published_at, else ingested_at."""
+
+    id: str
+    title: str
+    at: dt.datetime
+    topic: Topic | None
+    vector: npt.NDArray[np.float32]
+
+
+@dataclass(frozen=True, slots=True)
+class StoryWrite:
+    """A story created or grown in this run. `id` is new for created stories."""
+
+    id: str
+    created: bool
+    title: str
+    topic: Topic | None
+    centroid: npt.NDArray[np.float64]  # mean of member vectors
+    last_activity_at: dt.datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Membership:
+    article_id: str
+    story_id: str
+    similarity: float | None
 
 
 class Repository(Protocol):
@@ -36,3 +71,23 @@ class Repository(Protocol):
     def record_fetches(self, results: Sequence[FetchResult]) -> None: ...
 
     def set_image_urls(self, urls: dict[str, str]) -> None: ...
+
+    # --- embed
+    def articles_to_embed(self, limit: int) -> list[tuple[str, str]]:
+        """(id, title) of articles with no embedding: recent ones in time order, then the old backlog."""
+        ...
+
+    def save_embeddings(self, ids: Sequence[str], vectors: npt.NDArray[np.float32], model: str) -> None: ...
+
+    # --- cluster
+    def articles_to_cluster(self, ingested_since: dt.datetime, limit: int) -> list[ClusterArticle]:
+        """Embedded articles without a story, ingested since the given time, oldest first."""
+        ...
+
+    def active_stories(self, active_since: dt.datetime) -> list[StorySeed]:
+        """Stories with a centroid and last activity at or after the given time (seeded as sum = mean * n)."""
+        ...
+
+    def save_clusters(self, stories: Sequence[StoryWrite], members: Sequence[Membership]) -> None:
+        """Create/update stories, attach articles, recompute counts and decide which need a new summary."""
+        ...

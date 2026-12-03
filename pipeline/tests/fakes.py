@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import hashlib
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
@@ -10,11 +11,12 @@ from typing import Any
 
 import numpy as np
 
+from zaviot_pipeline.clustering import StorySeed
 from zaviot_pipeline.embedder import EmbeddingError, Vectors, check_vectors
 from zaviot_pipeline.ingest.models import Feed, FetchResult, Item
 from zaviot_pipeline.ingest.prepare import SourceRow, new_id
 from zaviot_pipeline.ingest.urls import is_google_news
-from zaviot_pipeline.repository import StoredArticles
+from zaviot_pipeline.repository import ClusterArticle, Membership, StoredArticles, StoryWrite
 from zaviot_pipeline.text import embedding_text, title_key
 
 
@@ -53,17 +55,19 @@ class FakeRepository:
         self.feeds = feeds or []
         self.sources = list(sources or [])
         self.articles: dict[str, dict[str, Any]] = {}
+        self.stories: dict[str, dict[str, Any]] = {}
+        self.now = dt.datetime.now(dt.UTC)
         self.fetches: list[FetchResult] = []
         self.transactions = 0
         self.fail_on: str | None = None
 
     @contextmanager
     def transaction(self) -> Generator[None]:
-        snapshot = copy.deepcopy((self.sources, self.articles, self.fetches))
+        snapshot = copy.deepcopy((self.sources, self.articles, self.fetches, self.stories))
         try:
             yield
         except BaseException:
-            self.sources, self.articles, self.fetches = snapshot
+            self.sources, self.articles, self.fetches, self.stories = snapshot
             raise
         self.transactions += 1
 
@@ -105,7 +109,12 @@ class FakeRepository:
                 "source_id": it.source_id,
                 "image_url": it.image_url,
                 "kind": it.kind,
+                "topic": it.topic,
                 "published_at": it.published_at,
+                "ingested_at": self.now,
+                "embedding": None,
+                "story_id": None,
+                "story_similarity": None,
             }
             urls.add(it.url)
             inserted.append((aid, it))
@@ -118,3 +127,70 @@ class FakeRepository:
         for aid, u in urls.items():
             if self.articles[aid]["image_url"] is None:
                 self.articles[aid]["image_url"] = u
+
+    # --- embed
+    def articles_to_embed(self, limit: int) -> list[tuple[str, str]]:
+        todo = [a for a in self.articles.values() if a["embedding"] is None]
+        old = self.now - dt.timedelta(days=7)
+        todo.sort(key=lambda a: (a["ingested_at"] < old, a["published_at"] or a["ingested_at"], a["id"]))
+        return [(a["id"], a["title"]) for a in todo[:limit]]
+
+    def save_embeddings(self, ids: Sequence[str], vectors: np.ndarray, model: str) -> None:
+        self._maybe_fail("save_embeddings")
+        for aid, v in zip(ids, vectors, strict=True):
+            self.articles[aid]["embedding"] = v.astype(np.float16).astype(np.float32)  # halfvec precision
+            self.articles[aid]["embedding_model"] = model
+
+    # --- cluster
+    def articles_to_cluster(self, ingested_since: dt.datetime, limit: int) -> list[ClusterArticle]:
+        rows = [
+            a
+            for a in self.articles.values()
+            if a["story_id"] is None and a["embedding"] is not None and a["ingested_at"] >= ingested_since
+        ]
+        rows.sort(key=lambda a: (a["published_at"] or a["ingested_at"], a["id"]))
+        return [
+            ClusterArticle(
+                a["id"], a["title"], a["published_at"] or a["ingested_at"], a["topic"], a["embedding"]
+            )
+            for a in rows[:limit]
+        ]
+
+    def active_stories(self, active_since: dt.datetime) -> list[StorySeed]:
+        out = []
+        for s in sorted(self.stories.values(), key=lambda s: (s["last_activity_at"], s["id"])):
+            n = sum(1 for a in self.articles.values() if a["story_id"] == s["id"])
+            if s["last_activity_at"] >= active_since and n:
+                mean = s["centroid"].astype(np.float16).astype(np.float64)
+                out.append(StorySeed(s["id"], mean * n, n, s["last_activity_at"].timestamp() / 3600))
+        return out
+
+    def save_clusters(self, stories: Sequence[StoryWrite], members: Sequence[Membership]) -> None:
+        self._maybe_fail("save_clusters")
+        for s in stories:
+            if s.created:
+                self.stories[s.id] = {
+                    "id": s.id,
+                    "title": s.title,
+                    "topic": s.topic,
+                    "summary": None,
+                    "summary_article_count": 0,
+                    "summary_stale": False,
+                    "last_activity_at": s.last_activity_at,
+                    "centroid": s.centroid,
+                }
+            else:
+                row = self.stories[s.id]
+                row["centroid"] = s.centroid
+                row["last_activity_at"] = max(row["last_activity_at"], s.last_activity_at)
+        for m in members:
+            a = self.articles[m.article_id]
+            if a["story_id"] is None:
+                a["story_id"], a["story_similarity"] = m.story_id, m.similarity
+        for s in stories:
+            row = self.stories[s.id]
+            arts = [a for a in self.articles.values() if a["story_id"] == s.id]
+            row["article_count"] = len(arts)
+            row["source_count"] = len({a["source_id"] for a in arts})
+            grew = row["summary"] is None or row["article_count"] >= row["summary_article_count"] + 3
+            row["summary_stale"] = row["summary_stale"] or (row["source_count"] >= 2 and grew)

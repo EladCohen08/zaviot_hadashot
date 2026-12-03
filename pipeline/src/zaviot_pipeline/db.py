@@ -6,22 +6,45 @@ crash mid-stage leaves the database as it was before that stage and the next run
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from typing import Any, cast
 
+import numpy as np
+import numpy.typing as npt
 import psycopg
+from pgvector import HalfVector
+from pgvector.psycopg import register_vector
 from psycopg.rows import tuple_row
 
-from zaviot_pipeline.ingest.models import ArticleKind, Feed, FeedType, FetchResult, Item
+from zaviot_pipeline.clustering import StorySeed
+from zaviot_pipeline.ingest.models import ArticleKind, Feed, FeedType, FetchResult, Item, Topic
 from zaviot_pipeline.ingest.prepare import SourceRow, new_id
-from zaviot_pipeline.repository import StoredArticles
+from zaviot_pipeline.repository import ClusterArticle, Membership, StoredArticles, StoryWrite
 
 GOOGLE_PREFIX = "https://news.google.com/%"
 DEDUPE_WINDOW = "72 hours"
 
 
+# A new summary when a story shown on the site (>= 2 outlets) has none yet or grew by this many articles.
+RESUMMARISE_GROWTH = 3
+
+
 def connect(url: str) -> psycopg.Connection[tuple[object, ...]]:
-    return psycopg.connect(url, autocommit=True, row_factory=tuple_row, connect_timeout=15)
+    conn = psycopg.connect(url, autocommit=True, row_factory=tuple_row, connect_timeout=15)
+    register_vector(conn)  # halfvec <-> pgvector.HalfVector
+    return conn
+
+
+def _np(v: object) -> npt.NDArray[np.float32]:
+    if isinstance(v, HalfVector):
+        return np.asarray(v.to_numpy(), dtype=np.float32)
+    raise TypeError(f"expected a halfvec, got {type(v).__name__}")
+
+
+def _half(v: npt.NDArray[np.floating]) -> HalfVector:
+    return HalfVector(np.asarray(v, dtype=np.float32))
 
 
 class PostgresRepository:
@@ -177,4 +200,99 @@ class PostgresRepository:
             cur.executemany(
                 "UPDATE article SET image_url = %s WHERE id = %s AND image_url IS NULL",
                 [(u, aid) for aid, u in urls.items()],
+            )
+
+    # ------------------------------------------------------------------ embed
+    def articles_to_embed(self, limit: int) -> list[tuple[str, str]]:
+        # Recent rows oldest first, so clustering always sees a time-ordered prefix (as the eval does);
+        # the v1 backlog (older than the cluster lookback) last.
+        rows = self.conn.execute(
+            """SELECT id, title FROM article WHERE embedding IS NULL
+               ORDER BY ingested_at < now() - interval '7 days', coalesce(published_at, ingested_at), id
+               LIMIT %s""",
+            [limit],
+        ).fetchall()
+        return [(str(r[0]), str(r[1])) for r in rows]
+
+    def save_embeddings(self, ids: Sequence[str], vectors: npt.NDArray[np.float32], model: str) -> None:
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                "UPDATE article SET embedding = %s, embedding_model = %s WHERE id = %s",
+                [(_half(v), model, aid) for aid, v in zip(ids, vectors, strict=True)],
+            )
+
+    # ------------------------------------------------------------------ cluster
+    def articles_to_cluster(self, ingested_since: dt.datetime, limit: int) -> list[ClusterArticle]:
+        rows = self.conn.execute(
+            """SELECT id, title, coalesce(published_at, ingested_at) AS at, topic::text, embedding
+               FROM article
+               WHERE story_id IS NULL AND embedding IS NOT NULL AND ingested_at >= %s
+               ORDER BY at, id LIMIT %s""",
+            [ingested_since, limit],
+        ).fetchall()
+        return [
+            ClusterArticle(
+                id=str(r[0]),
+                title=str(r[1]),
+                at=cast(dt.datetime, r[2]),
+                topic=Topic(str(r[3])) if r[3] is not None else None,
+                vector=_np(r[4]),
+            )
+            for r in rows
+        ]
+
+    def active_stories(self, active_since: dt.datetime) -> list[StorySeed]:
+        rows = self.conn.execute(
+            """SELECT id, centroid, article_count, last_activity_at FROM story
+               WHERE centroid IS NOT NULL AND article_count > 0 AND last_activity_at >= %s
+               ORDER BY last_activity_at, id""",
+            [active_since],
+        ).fetchall()
+        return [
+            StorySeed(
+                story_id=str(r[0]),
+                centroid_sum=_np(r[1]).astype(np.float64) * int(cast(int, r[2])),
+                size=int(cast(int, r[2])),
+                last_hours=cast(dt.datetime, r[3]).timestamp() / 3600,
+            )
+            for r in rows
+        ]
+
+    def save_clusters(self, stories: Sequence[StoryWrite], members: Sequence[Membership]) -> None:
+        params: list[dict[str, Any]] = [
+            {
+                "id": s.id,
+                "title": s.title,
+                "topic": s.topic.value if s.topic else None,
+                "centroid": _half(s.centroid),
+                "at": s.last_activity_at,
+            }
+            for s in stories
+        ]
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                """INSERT INTO story (id, title, topic, centroid, last_activity_at, summary_stale)
+                   VALUES (%(id)s, %(title)s, %(topic)s::topic, %(centroid)s, %(at)s, false)""",
+                [p for p, s in zip(params, stories, strict=True) if s.created],
+            )
+            cur.executemany(
+                """UPDATE story SET centroid = %(centroid)s,
+                                    last_activity_at = greatest(last_activity_at, %(at)s),
+                                    topic = coalesce(topic, %(topic)s::topic),
+                                    updated_at = now()
+                   WHERE id = %(id)s""",
+                [p for p, s in zip(params, stories, strict=True) if not s.created],
+            )
+            cur.executemany(
+                "UPDATE article SET story_id = %s, story_similarity = %s WHERE id = %s AND story_id IS NULL",
+                [(m.story_id, m.similarity, m.article_id) for m in members],
+            )
+            ids = [s.id for s in stories]
+            cur.execute("SELECT refresh_story_stats(%s::text[])", [ids])
+            cur.execute(
+                """UPDATE story SET summary_stale = summary_stale OR (
+                       source_count >= 2
+                       AND (summary IS NULL OR article_count >= summary_article_count + %s))
+                   WHERE id = ANY(%s::text[])""",
+                [RESUMMARISE_GROWTH, ids],
             )

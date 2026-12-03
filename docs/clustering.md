@@ -17,6 +17,20 @@ Articles are processed in publish-time order, one at a time, against stories alr
 of 15 minutes of news costs one matrix-vector product per article. The same `OnlineClusterer` class runs in
 production and in the eval, so CI tests the code that groups real articles, not a copy of it.
 
+## In production (`stages/embed.py`, `stages/cluster.py`)
+
+- **Embed**: rows with `embedding IS NULL`, recent ones in time order (the v1 backlog last), at most `EMBED_CAP_PER_RUN` (1,000) per run, stored as
+  `halfvec(1024)` with `embedding_model`. A model error raises: nothing is written and the rows are retried.
+- **Cluster**: embedded rows with `story_id IS NULL` ingested in the last 7 days, in time order
+  (`published_at`, else `ingested_at`). Stories whose `last_activity_at` falls within 72 h of the earliest new
+  article are loaded as the clusterer's starting state; `story.centroid` stores the **mean** member vector (not
+  re-normalised), so `mean × article_count` restores the exact running sum. The window is symmetric, so a
+  late-arriving old article cannot join a story that only became active days later.
+- One transaction writes new stories, grown centroids and memberships, calls `refresh_story_stats()` and sets
+  `summary_stale` when a story has >= 2 outlets and no summary, or grew by 3+ articles since its summary.
+- `tests/test_stages.py` runs W2's 449 real headlines through the stage in six separate runs with every centroid
+  round-tripped at float16: pairwise F1 0.6234, identical to the one-shot eval.
+
 ## Measured result
 
 Gold: two hand-labelled windows of real headlines (1,024 articles, 87 multi-article stories) and 251 labelled

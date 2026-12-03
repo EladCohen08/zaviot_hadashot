@@ -76,6 +76,13 @@ def test_window_expires_stories() -> None:
     assert c.add(unit(1, 0), 73 + 72).cluster != first.cluster  # joins the 73 h story, not the old one
 
 
+def test_old_article_does_not_join_a_much_later_story() -> None:
+    c = OnlineClusterer(2, threshold=0.5, window_hours=72)
+    c.load([StorySeed("s1", np.array([1.0, 0.0]), size=1, last_hours=1000)])
+    assert c.add(unit(1, 0), 1000 - 80).cluster != 0
+    assert c.add(unit(1, 0), 1000 - 10).cluster == 0
+
+
 def test_seeded_story_is_joined_and_centroid_is_mean() -> None:
     c = OnlineClusterer(2, threshold=0.9)
     c.load([StorySeed("s1", np.array([2.0, 0.0]), size=2, last_hours=10)])

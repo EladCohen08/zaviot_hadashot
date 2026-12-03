@@ -1,6 +1,6 @@
 """Online centroid clustering of articles into stories.
 
-Each article, in time order, joins the most similar story that was active within the last `window_hours`
+Each article, in time order, joins the most similar story that was active within `window_hours` of it
 if cosine(article, story centroid) >= `threshold`; otherwise it starts a new story (singletons are stories).
 A story's centroid is the mean of its members' unit vectors, so `cos = (e . sum) / ||sum||`.
 
@@ -96,7 +96,8 @@ class OnlineClusterer:
         n = self.n_clusters
         if n:
             sims = (self._sums[:n] @ v) / self._norms[:n]
-            sims[hours - self._last[:n] > self.window_hours] = -np.inf
+            # abs(): a late-arriving older article must not join a story whose activity is days later
+            sims[np.abs(hours - self._last[:n]) > self.window_hours] = -np.inf
             k = int(np.argmax(sims))
             best = float(sims[k])
             if best >= self.threshold:

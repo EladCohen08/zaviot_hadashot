@@ -20,10 +20,12 @@ class Settings(BaseSettings):
     embed_max_seq_length: int = 128
     model_cache_dir: Path | None = Field(default=None, description="HF cache dir; defaults to HF_HOME")
     embed_threads: int | None = None
+    embed_cap_per_run: int = 1000  # the v1 backlog (15k rows) drains over several runs, after new rows
 
     # --- story clustering
     join_threshold: float = 0.64
     window_hours: float = 72.0
+    cluster_cap_per_run: int = 5000
 
     # --- ingest
     fetch_timeout_s: float = 15.0
