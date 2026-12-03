@@ -173,7 +173,8 @@ model Article {
   storyId         String?                      @map("story_id")
   /// Cosine similarity to the story centroid when the article joined it.
   storySimilarity Float?                       @map("story_similarity")
-  /// L2-normalised bge-m3 dense embedding of the title (+ lede). HNSW index (cosine) in the migration.
+  /// L2-normalised bge-m3 dense embedding of the title (headline only; see docs/clustering.md). HNSW index
+  /// (cosine) in the migration.
   embedding       Unsupported("halfvec(1024)")?
   /// Model id that produced `embedding`, e.g. "BAAI/bge-m3"; lets a model change re-embed old rows.
   embeddingModel  String?                      @map("embedding_model")
@@ -209,7 +210,8 @@ model Story {
   summaryStale        Boolean                      @default(true) @map("summary_stale")
   /// article_count at the time of the last summary.
   summaryArticleCount Int                          @default(0) @map("summary_article_count")
-  /// Running mean of member embeddings (L2-normalised by the pipeline). HNSW index in the migration.
+  /// Plain mean of the member embeddings (NOT re-normalised: the pipeline keeps sum = mean × article_count;
+  /// compare by cosine). HNSW index in the migration.
   centroid            Unsupported("halfvec(1024)")?
   // Counts below are maintained by refresh_story_stats(story_ids) (SQL function in the migration).
   articleCount        Int                          @default(0) @map("article_count")
