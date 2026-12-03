@@ -58,7 +58,8 @@ test('mivzakim, sources, methodology and status render', async ({ page }) => {
   await page.goto('/methodology');
   await expect(page.locator('.stat .v').first()).toHaveText(/^0\.\d\d$/);
   await page.goto('/status');
-  await expect(page.locator('.stat .v').first()).toHaveText('תקין');
+  await expect(page.locator('.run-line')).toContainText('תקין');
+  await expect(page.locator('.stat .v').first()).toHaveText('37');
 });
 
 test('health is 200 with a fresh run; revalidate refuses unsigned calls', async ({ request }) => {

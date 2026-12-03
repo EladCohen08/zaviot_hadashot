@@ -142,4 +142,14 @@ export interface PipelineStatus {
   lastOk: PipelineRunView | null;
   stats: SiteStats;
   articlesLast24h: number;
+  /** Enabled feeds and the ones whose last fetch failed. */
+  feeds: { total: number; failing: FailingFeed[] };
+}
+
+export interface FailingFeed {
+  outlet: string;
+  url: string;
+  error: string | null;
+  failures: number;
+  lastOkAt: string | null;
 }

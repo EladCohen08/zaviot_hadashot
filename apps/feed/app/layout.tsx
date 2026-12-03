@@ -1,22 +1,27 @@
 import type { Metadata, Viewport } from 'next';
-import { Frank_Ruhl_Libre, Heebo } from 'next/font/google';
+import localFont from 'next/font/local';
 import { SiteFooter, SiteHeader } from '@/components/site/SiteHeader';
 import { THEME_SCRIPT } from '@/components/site/ThemeToggle';
 import { getSiteStats } from '@/lib/queries';
 import type { SiteStats } from '@/lib/types';
 import './globals.css';
 
-// Both are variable fonts: one file per subset covers every weight we use.
-const serif = Frank_Ruhl_Libre({
-  subsets: ['hebrew', 'latin'],
+// Self-hosted (app/fonts/README.md): the build never needs the network. Both are variable fonts, one woff2 each
+// with the Hebrew and Latin glyphs, covering every weight we use.
+const serif = localFont({
+  src: './fonts/FrankRuhlLibre-hebrew-latin.woff2',
+  weight: '300 900',
   variable: '--font-serif',
   display: 'swap',
+  fallback: ['Noto Serif Hebrew', 'Georgia', 'serif'],
 });
 
-const sans = Heebo({
-  subsets: ['hebrew', 'latin'],
+const sans = localFont({
+  src: './fonts/Heebo-hebrew-latin.woff2',
+  weight: '100 900',
   variable: '--font-sans',
   display: 'swap',
+  fallback: ['Assistant', 'system-ui', 'sans-serif'],
 });
 
 export const metadata: Metadata = {

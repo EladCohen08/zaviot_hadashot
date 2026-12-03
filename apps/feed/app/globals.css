@@ -1259,6 +1259,57 @@ mark.r {
 .status-dot.bad {
   background: var(--accent);
 }
+/* /status */
+.run-line {
+  font-size: 16px;
+  margin: 0 0 4px;
+}
+.run-error {
+  font-size: 14px;
+  color: var(--accent);
+  margin: 0 0 4px;
+}
+.run-note {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 0;
+}
+.stat-grid + .run-note {
+  margin-top: -20px;
+}
+.feed-url {
+  font-size: 13px;
+  color: var(--muted);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.raw {
+  border-top: 1px solid var(--hair);
+  padding-top: 14px;
+  margin-bottom: 44px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.raw summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.raw dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 2px 24px;
+  margin: 12px 0 0;
+}
+.raw dl > div {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px dotted var(--hair);
+  padding: 4px 0;
+}
+.raw dd {
+  margin: 0;
+  color: var(--ink);
+}
 .legend-row {
   display: flex;
   gap: 18px;

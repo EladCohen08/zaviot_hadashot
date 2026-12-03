@@ -199,7 +199,7 @@ function toRunView(r: {
 export async function getPipelineStatus(now = new Date()): Promise<PipelineStatus> {
   const dayAgo = new Date(now.getTime() - 24 * 3600_000);
   const runSelect = { id: true, startedAt: true, finishedAt: true, status: true, counts: true, error: true };
-  const [runs, lastOk, stats, articlesLast24h] = await Promise.all([
+  const [runs, lastOk, stats, articlesLast24h, feedTotal, failing] = await Promise.all([
     prisma.pipelineRun.findMany({ select: runSelect, orderBy: { startedAt: 'desc' }, take: 20 }),
     prisma.pipelineRun.findFirst({
       where: { status: { in: ['OK', 'PARTIAL'] } },
@@ -208,8 +208,35 @@ export async function getPipelineStatus(now = new Date()): Promise<PipelineStatu
     }),
     getSiteStats(),
     prisma.article.count({ where: { ingestedAt: { gte: dayAgo } } }),
+    prisma.sourceFeed.count({ where: { enabled: true } }),
+    prisma.sourceFeed.findMany({
+      where: { enabled: true, consecutiveFailures: { gt: 0 } },
+      select: {
+        url: true,
+        lastError: true,
+        lastOkAt: true,
+        consecutiveFailures: true,
+        source: { select: { name: true } },
+      },
+      orderBy: [{ consecutiveFailures: 'desc' }, { url: 'asc' }],
+    }),
   ]);
-  return { runs: runs.map(toRunView), lastOk: lastOk ? toRunView(lastOk) : null, stats, articlesLast24h };
+  return {
+    runs: runs.map(toRunView),
+    lastOk: lastOk ? toRunView(lastOk) : null,
+    stats,
+    articlesLast24h,
+    feeds: {
+      total: feedTotal,
+      failing: failing.map((f) => ({
+        outlet: f.source?.name ?? 'Google News',
+        url: f.url,
+        error: f.lastError,
+        failures: f.consecutiveFailures,
+        lastOkAt: iso(f.lastOkAt),
+      })),
+    },
+  };
 }
 
 /** For /api/health: the last successful run and the newest article. */
