@@ -1,88 +1,305 @@
+// Zaviot Hadashot — schema v2.
+//
+// Conventions (docs/decisions/0001-schema-v2.md):
+// - Prisma models are PascalCase and fields camelCase; every table and column is mapped to snake_case,
+//   so the Python pipeline writes plain SQL against snake_case names.
+// - Things Prisma 7 can't express live only in the migration SQL: halfvec columns (declared Unsupported
+//   here), the HNSW and partial indexes, and the SQL functions normalize_title() and refresh_story_stats().
+//   `prisma migrate diff` ignores them, so CI can still require an empty diff.
+// - Labeling / ML-training data lives in the separate `labeling` schema, not in production tables.
+
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
-  provider = "postgresql"
+  provider   = "postgresql"
+  extensions = [vector, pg_trgm]
+  schemas    = ["public", "labeling"]
+}
+
+/// Political lean of an outlet, 5 points. Draft labels in prisma/seed-data.ts; reviewed by hand before launch.
+enum Lean {
+  LEFT
+  CENTER_LEFT
+  CENTER
+  CENTER_RIGHT
+  RIGHT
+
+  @@map("lean")
+  @@schema("public")
+}
+
+/// Audience sector of an outlet (shown next to the lean, not instead of it).
+enum Sector {
+  GENERAL
+  BUSINESS
+  SPORTS
+  HAREDI
+  RELIGIOUS_ZIONIST
+  ARAB
+  LOCAL
+  OFFICIAL
+
+  @@map("sector")
+  @@schema("public")
+}
+
+/// FLASH = a breaking-news item from a "mivzakim" feed; ARTICLE = everything else.
+enum ArticleKind {
+  FLASH
+  ARTICLE
+
+  @@map("article_kind")
+  @@schema("public")
+}
+
+/// One topic taxonomy for the whole app.
+enum Topic {
+  SECURITY
+  POLITICS
+  ECONOMY
+  TECH
+  SPORTS
+  HEALTH
+  SOCIETY
+  WORLD
+  CRIME_LAW
+  GENERAL
+
+  @@map("topic")
+  @@schema("public")
+}
+
+enum FeedType {
+  RSS
+  GOOGLE_NEWS
+
+  @@map("feed_type")
+  @@schema("public")
+}
+
+/// The side that under-covers a blindspot story (a story covered almost only by the right is a blindspot FOR_LEFT).
+enum Blindspot {
+  FOR_LEFT
+  FOR_RIGHT
+
+  @@map("blindspot")
+  @@schema("public")
+}
+
+enum RunStatus {
+  RUNNING
+  OK
+  PARTIAL
+  FAILED
+
+  @@map("run_status")
+  @@schema("public")
 }
 
 model Source {
-  id                  String          @id @default(cuid())
-  name                String          @unique
-  homepage_url        String?
-  discovery_method    DiscoveryMethod
-  discovery_url       String
-  article_url_pattern String
-  created_at          DateTime        @default(now())
-  updated_at          DateTime        @updatedAt
-  articles            Article[]
+  id            String       @id @default(cuid())
+  /// URL-safe id used in links, e.g. "haaretz".
+  slug          String       @unique
+  /// Display name (Hebrew where the outlet uses one).
+  name          String       @unique
+  /// Other names the same outlet appears under in feeds (Google News, English names). Matched case-insensitively.
+  aliases       String[]     @default([])
+  /// Bare host, no scheme or "www.", e.g. "haaretz.co.il". Used for favicons/logos.
+  domain        String?
+  homepageUrl   String?      @map("homepage_url")
+  lean          Lean?
+  sector        Sector?
+  /// Owner or owning group, free text, e.g. "Schocken family".
+  owner         String?
+  /// Where the lean / owner placement comes from (URL or short citation).
+  leanCitation  String?      @map("lean_citation")
+  /// true for the curated outlets shown in the UI; sources first seen in Google News start false.
+  curated       Boolean      @default(false)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  articles      Article[]
+  feeds         SourceFeed[]
+  firstStories  Story[]      @relation("StoryFirstSource")
+
+  @@index([domain])
+  @@map("source")
+  @@schema("public")
 }
 
-model Story {
-  id             String    @id @default(cuid())
-  title          String
-  embedding      Json?
-  createdAt      DateTime  @default(now())
-  angles         Json?
-  summary        String?
-  updatedAt      DateTime  @updatedAt
-  centroidMatch  Float?
-  lastActivityAt DateTime  @default(now())
-  articles       Article[]
-}
+model SourceFeed {
+  id                  String      @id @default(cuid())
+  /// null for aggregator feeds (Google News topic feeds: the source comes from each item).
+  sourceId            String?     @map("source_id")
+  url                 String      @unique
+  type                FeedType    @default(RSS)
+  /// Kind given to articles from this feed (a mivzakim feed yields FLASH items).
+  articleKind         ArticleKind @default(ARTICLE) @map("article_kind")
+  enabled             Boolean     @default(true)
+  /// Lower runs first; fallback feeds get a higher number.
+  priority            Int         @default(0)
+  etag                String?
+  lastModified        String?     @map("last_modified")
+  lastFetchedAt       DateTime?   @map("last_fetched_at") @db.Timestamptz(3)
+  lastOkAt            DateTime?   @map("last_ok_at") @db.Timestamptz(3)
+  lastError           String?     @map("last_error")
+  consecutiveFailures Int         @default(0) @map("consecutive_failures")
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  source              Source?     @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
-model ArticleEdge {
-  id         String   @id @default(cuid())
-  articleAId String
-  articleBId String
-  score      Float
-  scoredAt   DateTime @default(now())
-  articleA   Article  @relation("EdgeA", fields: [articleAId], references: [id], onDelete: Cascade)
-  articleB   Article  @relation("EdgeB", fields: [articleBId], references: [id], onDelete: Cascade)
-
-  @@unique([articleAId, articleBId])
-  @@index([articleAId])
-  @@index([articleBId])
-  @@index([scoredAt])
+  @@index([sourceId])
+  @@map("source_feed")
+  @@schema("public")
 }
 
 model Article {
-  id                     String        @id @default(cuid())
-  url                    String        @unique
-  title                  String
-  published_at           DateTime?
-  source_id              String
-  story_id               String?
-  story_similarity_score Float?
-  embedding              Json?
-  category               String?
-  is_gold                Boolean       @default(false)
-  gemini_processed       Boolean       @default(false)
-  gemini_processed_at    DateTime?
-  description            String?
-  top_image_url          String?       
-  source                 Source        @relation(fields: [source_id], references: [id])
-  story                  Story?        @relation(fields: [story_id], references: [id])
-  edgesAsA               ArticleEdge[] @relation("EdgeA")
-  edgesAsB               ArticleEdge[] @relation("EdgeB")
+  id              String                       @id @default(cuid())
+  url             String                       @unique
+  title           String
+  /// normalize_title(title): set on insert by the pipeline (SQL function of the same name). Dedup key with source_id.
+  titleNorm       String                       @map("title_norm")
+  description     String?
+  imageUrl        String?                      @map("image_url")
+  kind            ArticleKind                  @default(ARTICLE)
+  topic           Topic?
+  /// Time the outlet published it (from the feed); null if the feed gave none. Never filled with ingest time.
+  publishedAt     DateTime?                    @map("published_at") @db.Timestamptz(3)
+  /// Time our pipeline first stored it.
+  ingestedAt      DateTime                     @default(now()) @map("ingested_at") @db.Timestamptz(3)
+  sourceId        String                       @map("source_id")
+  storyId         String?                      @map("story_id")
+  /// Cosine similarity to the story centroid when the article joined it.
+  storySimilarity Float?                       @map("story_similarity")
+  /// L2-normalised bge-m3 dense embedding of the title (+ lede). HNSW index (cosine) in the migration.
+  embedding       Unsupported("halfvec(1024)")?
+  /// Model id that produced `embedding`, e.g. "BAAI/bge-m3"; lets a model change re-embed old rows.
+  embeddingModel  String?                      @map("embedding_model")
+  source          Source                       @relation(fields: [sourceId], references: [id])
+  story           Story?                       @relation(fields: [storyId], references: [id], onDelete: SetNull)
+  labels          ArticleLabel?
 
-  @@index([source_id, published_at])
-  @@index([story_id])
+  @@index([sourceId, titleNorm])
+  @@index([sourceId, publishedAt(sort: Desc)])
+  @@index([storyId])
+  @@index([kind, publishedAt(sort: Desc)])
+  @@index([ingestedAt(sort: Desc)])
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "article_title_trgm_idx")
+  @@map("article")
+  @@schema("public")
 }
 
+/// Shape of `summary` (written by the pipeline, read by the web; both validate it):
+/// {
+///   "version": 1,
+///   "title": string,                                   // neutral headline
+///   "bullets": [{ "text": string, "article_ids": string[] }],   // 2-4 facts, each citing articles
+///   "framing": [{ "side": "LEFT"|"CENTER"|"RIGHT", "source_ids": string[], "angle": string }],
+///   "model": string
+/// }
+model Story {
+  id                  String                       @id @default(cuid())
+  title               String
+  topic               Topic?
+  summary             Json?
+  summaryUpdatedAt    DateTime?                    @map("summary_updated_at") @db.Timestamptz(3)
+  /// true when the story changed enough since the last summary (the pipeline re-summarises these).
+  summaryStale        Boolean                      @default(true) @map("summary_stale")
+  /// article_count at the time of the last summary.
+  summaryArticleCount Int                          @default(0) @map("summary_article_count")
+  /// Running mean of member embeddings (L2-normalised by the pipeline). HNSW index in the migration.
+  centroid            Unsupported("halfvec(1024)")?
+  // Counts below are maintained by refresh_story_stats(story_ids) (SQL function in the migration).
+  articleCount        Int                          @default(0) @map("article_count")
+  /// Distinct sources.
+  sourceCount         Int                          @default(0) @map("source_count")
+  /// Distinct sources per lean (coverage bar). Sources with no lean count in countUnrated.
+  countLeft           Int                          @default(0) @map("count_left")
+  countCenterLeft     Int                          @default(0) @map("count_center_left")
+  countCenter         Int                          @default(0) @map("count_center")
+  countCenterRight    Int                          @default(0) @map("count_center_right")
+  countRight          Int                          @default(0) @map("count_right")
+  countUnrated        Int                          @default(0) @map("count_unrated")
+  /// Blindspot rule: >= 3 rated sources and >= 80% of them on one side (LEFT+CENTER_LEFT vs RIGHT+CENTER_RIGHT).
+  blindspot           Blindspot?
+  firstPublishedAt    DateTime?                    @map("first_published_at") @db.Timestamptz(3)
+  firstSourceId       String?                      @map("first_source_id")
+  lastActivityAt      DateTime                     @default(now()) @map("last_activity_at") @db.Timestamptz(3)
+  createdAt           DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  articles            Article[]
+  firstSource         Source?                      @relation("StoryFirstSource", fields: [firstSourceId], references: [id], onDelete: SetNull)
+
+  @@index([lastActivityAt(sort: Desc)])
+  @@index([sourceCount, lastActivityAt(sort: Desc)])
+  @@index([blindspot, lastActivityAt(sort: Desc)])
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "story_title_trgm_idx")
+  @@map("story")
+  @@schema("public")
+}
+
+/// One row per pipeline run (the /status page and the health check read it).
+model PipelineRun {
+  id         String    @id @default(cuid())
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
+  status     RunStatus @default(RUNNING)
+  /// "cron", "manual", "ci", ...
+  trigger    String?
+  gitSha     String?   @map("git_sha")
+  /// Per-stage counts, e.g. {"fetched": 412, "inserted": 37, "embedded": 37, "stories_new": 5, "summarised": 3}.
+  counts     Json      @default("{}")
+  error      String?
+
+  @@index([startedAt(sort: Desc)])
+  @@index([status, startedAt(sort: Desc)])
+  @@map("pipeline_run")
+  @@schema("public")
+}
+
+// ---------------------------------------------------------------------------------------------------
+// labeling schema: offline ML data (gold labels, LLM-labelled pairs). Not read by the site.
+// ---------------------------------------------------------------------------------------------------
+
+/// Per-article labeling flags (moved out of the article table).
+model ArticleLabel {
+  articleId         String    @id @map("article_id")
+  isGold            Boolean   @default(false) @map("is_gold")
+  geminiProcessed   Boolean   @default(false) @map("gemini_processed")
+  geminiProcessedAt DateTime? @map("gemini_processed_at") @db.Timestamptz(3)
+  article           Article   @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@map("article_label")
+  @@schema("labeling")
+}
+
+/// Title pairs labelled same-story (1) / different-story (0) for training and eval.
 model TrainingPair {
-  id         Int       @id @default(autoincrement())
-  title_a    String
-  title_b    String
-  label      Int
-  category   String?
-  bge_sim    Float?
-  bucket     String?
-  created_at DateTime? @default(now()) @db.Timestamptz(6)
+  id        Int      @id @default(autoincrement())
+  titleA    String   @map("title_a")
+  titleB    String   @map("title_b")
+  label     Int
+  category  String?
+  bgeSim    Float?   @map("bge_sim")
+  bucket    String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("training_pair")
+  @@schema("labeling")
 }
 
-enum DiscoveryMethod {
-  SITEMAP
-  CRAWL
-  GOOGLE_NEWS_RSS
+/// Hand-labelled story clusters (gold sets for the clustering eval): article -> cluster key within a set.
+model GoldCluster {
+  setName   String   @map("set_name")
+  articleId String   @map("article_id")
+  clusterId String   @map("cluster_id")
+  labeledBy String?  @map("labeled_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([setName, articleId])
+  @@index([setName, clusterId])
+  @@map("gold_cluster")
+  @@schema("labeling")
 }
