@@ -42,3 +42,4 @@ A run: advisory lock → `pipeline_run` row → ingest → embed → cluster →
 | `summarizer.py` | `Summarizer` protocol, Gemini with a response schema, the StorySummaryV1 JSON (refs → article ids, framing by our leans) |
 | `runner.py`, `cli.py` | `zaviot-pipeline run`: lock, run row, stages, notify |
 | `evaluation/` | `zaviot-eval`: pairwise / B-cubed F1 and pair AUC on the committed fixture, CI guard |
+| `research/` | The old labelling and pair-mining scripts from `apps/ai`, kept for reference (not linted or tested) |

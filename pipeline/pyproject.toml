@@ -46,6 +46,7 @@ explicit = true
 [tool.ruff]
 line-length = 110
 target-version = "py312"
+extend-exclude = ["research"] # the old labelling/mining scripts, kept as-is for reference
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PT", "RET", "PTH"]

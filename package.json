@@ -3,16 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "nuke": "npm run nuke --workspace=@zaviot/scraper",
-    "fetch": "npm run fetch --workspace=@zaviot/scraper",
-    "discover": "npm run discover --workspace=@zaviot/scraper",
-    "embed": "npm run embed --workspace=@zaviot/ai",
-    "cluster": "npm run cluster --workspace=@zaviot/ai",
-    "run:all": "npm run fetch && npm run embed && npm run cluster",
-    "stats": "npm run stats --workspace=@zaviot/scraper",
-    "export-gold": "npm run export-gold --workspace=@zaviot/scraper",
-    "extract": "npm run extract --workspace=@zaviot/scraper",
-    "inject": "npm run inject --workspace=@zaviot/scraper",
+    "pipeline": "cd pipeline && uv run zaviot-pipeline run",
+    "eval": "cd pipeline && uv run zaviot-eval",
     "feed": "npm run dev --workspace=@zaviot/feed"
   },
   "workspaces": [

@@ -1,8 +1,8 @@
 """
 Upload all training pairs to TrainingPair table.
 Sources:
-  1. apps/ai/all_pairs.json          — 13,171 pairs (gold + easy_pos + easy_neg)
-  2. apps/ai/labelers/labeled_checkpoint.json — 3,615 hard pairs (gemini-labeled)
+  1. all_pairs.json          — 13,171 pairs (gold + easy_pos + easy_neg)
+  2. labelers/labeled_checkpoint.json — 3,615 hard pairs (gemini-labeled)
   3. apps/scraper/src/scripts/llm-clustering/training_pairs.json — 1,492 pairs
 
 Run from repo root:
@@ -12,13 +12,13 @@ Run from repo root:
 import os, json, sys, psycopg2, psycopg2.extras
 from dotenv import load_dotenv
 
-load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '.env'))
+load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '..', '..', '.env'))
 
-REPO = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 FILES = [
     {
-        'path': 'apps/ai/all_pairs.json',
+        'path': 'all_pairs.json',
         'type': 'list',
         'title_a': 'title_a',
         'title_b': 'title_b',
@@ -30,7 +30,7 @@ FILES = [
         'bucket_map': None,  # use as-is: gold, easy_pos, easy_neg
     },
     {
-        'path': 'apps/ai/labelers/labeled_checkpoint.json',
+        'path': 'labelers/labeled_checkpoint.json',
         'type': 'dict_values',
         'title_a': 'title_a',
         'title_b': 'title_b',
@@ -44,7 +44,7 @@ FILES = [
 ]
 
 def load_pairs(spec):
-    path = os.path.join(REPO, spec['path'])
+    path = os.path.join(HERE, spec['path'])
     raw = json.load(open(path, encoding='utf-8'))
     items = list(raw.values()) if spec['type'] == 'dict_values' else raw
 
