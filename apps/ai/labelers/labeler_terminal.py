@@ -9,7 +9,7 @@ import termios
 from collections import defaultdict
 
 # ── CONFIGURATION ──────────────────────────────────────────
-DB_URL = "postgresql://postgres.sspvmpguwdcvlnvwxllb:REDACTED_DB_PASSWORD@aws-1-eu-central-1.pooler.supabase.com:5432/postgres"
+DB_URL = os.environ["DATABASE_URL"]
 SAVE_FILE = 'zaviot_clean_500.json'
 TARGET_PAIRS = 500
 

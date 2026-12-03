@@ -30,5 +30,9 @@
     "@prisma/client": "^7.4.2",
     "@prisma/config": "^7.4.2",
     "dotenv": "^16.4.5"
+  },
+  "overrides": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0"
   }
 }

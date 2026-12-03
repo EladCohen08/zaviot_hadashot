@@ -62,14 +62,16 @@ async function getStory(id: string): Promise<StoryWithArticles | null> {
   };
 }
 
-export async function generateMetadata({ params }: { params: { id: string } }) {
-  const story = await getStory(params.id);
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const story = await getStory(id);
   if (!story) return { title: 'זוויות' };
   return { title: `${story.title} | זוויות` };
 }
 
-export default async function StoryPage({ params }: { params: { id: string } }) {
-  const story = await getStory(params.id);
+export default async function StoryPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const story = await getStory(id);
   if (!story) return notFound();
   if (story.articles.length === 0) return notFound();
 

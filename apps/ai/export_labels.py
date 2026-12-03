@@ -1,7 +1,8 @@
+import os
 import psycopg2
 import json
 
-DB_URL = "postgresql://postgres.sspvmpguwdcvlnvwxllb:REDACTED_DB_PASSWORD@aws-1-eu-central-1.pooler.supabase.com:5432/postgres"
+DB_URL = os.environ["DATABASE_URL"]
 
 def export_to_json():
     print("⏳ Connecting to Supabase...")

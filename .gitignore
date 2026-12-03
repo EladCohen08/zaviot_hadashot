@@ -1,5 +1,6 @@
 # --- Dependencies & Environments ---
 node_modules/
+dist/
 venv/
 **/venv/
 .venv/
@@ -18,10 +19,8 @@ out/
 
 # --- Environment & Secrets ---
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
 local_cache/
 storage/
 
@@ -33,12 +32,10 @@ storage/
 *.swp
 *.swo
 
-# --- Prisma ---
-/prisma/migrations/
-
 # --- Models & Large Data ---
 models/
 *.safetensors
 *.onnx
 *.zip
 *.sql
+!packages/db/prisma/migrations/**/*.sql

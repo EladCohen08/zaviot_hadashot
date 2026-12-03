@@ -26,7 +26,7 @@ import os
 from collections import defaultdict
 from datetime import timedelta
 
-DB_URL = "postgresql://postgres.sspvmpguwdcvlnvwxllb:REDACTED_DB_PASSWORD@aws-1-eu-central-1.pooler.supabase.com:5432/postgres"
+DB_URL = os.environ["DATABASE_URL"]
 
 SCRIPT_DIR  = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_FILE = os.path.join(SCRIPT_DIR, "easy_neg_output.json")

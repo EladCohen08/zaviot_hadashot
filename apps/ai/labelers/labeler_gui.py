@@ -1,3 +1,4 @@
+import os
 import tkinter as tk
 import numpy as np
 import psycopg2
@@ -9,7 +10,7 @@ from bidi.algorithm import get_display
 from collections import defaultdict
 
 # ── CONFIGURATION ──────────────────────────────────────────
-DB_URL = "postgresql://postgres.sspvmpguwdcvlnvwxllb:REDACTED_DB_PASSWORD@aws-1-eu-central-1.pooler.supabase.com:5432/postgres"
+DB_URL = os.environ["DATABASE_URL"]
 TARGET_PAIRS = 500
 
 def format_hebrew(text, width=65):
