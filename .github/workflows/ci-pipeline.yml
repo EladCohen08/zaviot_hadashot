@@ -2,10 +2,10 @@ name: ci-pipeline
 
 on:
   pull_request:
-    paths: ["pipeline/**", ".github/workflows/ci-pipeline.yml"]
+    paths: ["pipeline/**", "packages/db/prisma/**", ".github/workflows/ci-pipeline.yml"]
   push:
     branches: [main]
-    paths: ["pipeline/**", ".github/workflows/ci-pipeline.yml"]
+    paths: ["pipeline/**", "packages/db/prisma/**", ".github/workflows/ci-pipeline.yml"]
 
 concurrency:
   group: ci-pipeline-${{ github.ref }}
@@ -18,6 +18,16 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres: # contract tests apply packages/db migrations to a throwaway database
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
     defaults:
       run:
         working-directory: pipeline
@@ -32,7 +42,7 @@ jobs:
         run: uv run ruff check && uv run ruff format --check
       - name: Types
         run: uv run pyright
-      - name: Tests (fakes, no model download)
+      - name: Tests (fakes + Postgres contract tests, no model download)
         run: uv run pytest -q
       - name: Story-grouping eval (fails if F1 drops > 2 pts from baseline)
         run: uv run zaviot-eval --check

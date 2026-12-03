@@ -12,6 +12,7 @@ from zaviot_pipeline.text import clean_text, embedding_text, is_junk, normalize_
         ("<p>צה&quot;ל <b>תקף</b></p>", 'צה"ל תקף'),
         ("&amp;quot;כפול&amp;quot;", '"כפול"'),
         ("‏כותרת‎", "כותרת"),
+        ("כות\x00רת\x07", "כותרת"),
         (None, ""),
     ],
 )
@@ -26,9 +27,11 @@ def test_gershayim() -> None:
 
 
 def test_title_key_merges_cosmetic_variants() -> None:
-    a = title_key('צפו: צה"ל תקף בלבנון!')
-    b = title_key("צה״ל תקף בלבנון")
-    assert a == b == "צה ל תקף בלבנון"
+    a = title_key('צה"ל תקף בלבנון!')
+    b = title_key("צה״ל  תָּקַף בלבנון")
+    assert a == b == "צהל תקף בלבנון"
+    assert title_key("Ynet: 5 הרוגים") == "ynet 5 הרוגים"
+    assert title_key("זינק ל־73%") == "זינק ל 73"
 
 
 def test_junk() -> None:
