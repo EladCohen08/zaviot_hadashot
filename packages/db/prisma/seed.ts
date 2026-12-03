@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import 'dotenv/config';
 import pg from 'pg';
-import { AGGREGATOR_FEEDS, OUTLETS, type OutletSeed } from './seed-data';
+import { AGGREGATOR_FEEDS, GOOGLE_PRIORITY, googleSiteFeedUrl, OUTLETS, type OutletSeed } from './seed-data';
 
 async function upsertOutlet(db: pg.PoolClient, o: OutletSeed): Promise<{ id: string; merged: number }> {
   const names = [o.name, ...o.aliases].map((n) => n.toLowerCase());
@@ -62,16 +62,49 @@ async function upsertOutlet(db: pg.PoolClient, o: OutletSeed): Promise<{ id: str
     [id, o.slug, o.name, aliases, o.domain, `https://${o.domain}/`, o.lean, o.sector, o.owner, o.citation],
   );
 
-  for (const [i, f] of (o.feeds ?? []).entries()) {
+  const feeds: {
+    url: string;
+    type: 'RSS' | 'SITEMAP' | 'GOOGLE_NEWS';
+    kind: string;
+    priority: number;
+    enabled: boolean;
+    reason: string | null;
+  }[] = (o.feeds ?? []).map((f, i) => ({
+    url: f.url,
+    type: f.type ?? 'RSS',
+    kind: f.articleKind,
+    priority: f.priority ?? i,
+    enabled: f.enabled ?? true,
+    reason: f.enabled === false ? (f.disabledReason ?? 'disabled in seed') : null,
+  }));
+  const google = o.google ?? 'supplement';
+  feeds.push({
+    url: googleSiteFeedUrl(o),
+    type: 'GOOGLE_NEWS',
+    kind: 'ARTICLE',
+    priority: google === 'off' ? GOOGLE_PRIORITY.fallback : GOOGLE_PRIORITY[google],
+    enabled: google !== 'off',
+    reason: google === 'off' ? (o.googleOffReason ?? 'off in seed') : null,
+  });
+  for (const f of feeds) {
     await db.query(
-      `INSERT INTO source_feed (id, source_id, url, type, article_kind, priority)
-       VALUES ($1, $2, $3, 'RSS', $4::article_kind, $5)
+      `INSERT INTO source_feed (id, source_id, url, type, article_kind, priority, enabled, disabled_reason)
+       VALUES ($1, $2, $3, $4::feed_type, $5::article_kind, $6, $7, $8)
        ON CONFLICT (url) DO UPDATE
-         SET source_id = EXCLUDED.source_id, type = EXCLUDED.type,
-             article_kind = EXCLUDED.article_kind, priority = EXCLUDED.priority, updated_at = now()`,
-      [randomUUID(), id, f.url, f.articleKind, f.priority ?? i],
+         SET source_id = EXCLUDED.source_id, type = EXCLUDED.type, article_kind = EXCLUDED.article_kind,
+             priority = EXCLUDED.priority, enabled = EXCLUDED.enabled,
+             disabled_reason = EXCLUDED.disabled_reason, updated_at = now()`,
+      [randomUUID(), id, f.url, f.type, f.kind, f.priority, f.enabled, f.reason],
     );
   }
+  // A feed of this outlet that the seed no longer lists (an old URL) is switched off, not left running.
+  await db.query(
+    `UPDATE source_feed
+        SET enabled = false, disabled_reason = 'not in the outlet seed (packages/db/prisma/seed-data.ts)',
+            updated_at = now()
+      WHERE source_id = $1 AND enabled AND url <> ALL ($2::text[])`,
+    [id, feeds.map((f) => f.url)],
+  );
   return { id, merged: others.length };
 }
 
@@ -84,6 +117,16 @@ async function main(): Promise<void> {
     await db.query('BEGIN');
     let merged = 0;
     for (const o of OUTLETS) merged += (await upsertOutlet(db, o)).merged;
+
+    // An outlet dropped from the seed keeps its rows and articles but stops being fetched.
+    await db.query(
+      `UPDATE source_feed f
+          SET enabled = false, disabled_reason = 'outlet not in the seed (packages/db/prisma/seed-data.ts)',
+              updated_at = now()
+         FROM source s
+        WHERE s.id = f.source_id AND s.curated AND f.enabled AND s.slug <> ALL ($1::text[])`,
+      [OUTLETS.map((o) => o.slug)],
+    );
 
     for (const url of AGGREGATOR_FEEDS) {
       await db.query(

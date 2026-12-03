@@ -10,7 +10,8 @@ from typing import Any
 
 import feedparser
 
-from zaviot_pipeline.ingest.models import Feed, FeedType, Item, SourceRef, Topic
+from zaviot_pipeline.ingest.models import Feed, FeedParseError, FeedType, Item, SourceRef, Topic
+from zaviot_pipeline.ingest.sitemap import parse_sitemap
 from zaviot_pipeline.ingest.urls import canonical_url, domain_of
 from zaviot_pipeline.text import clean_text
 
@@ -49,10 +50,6 @@ SPAM_SOURCES = (
     "world council",
     "pressreader",
 )
-
-
-class FeedParseError(ValueError):
-    """The body is not a feed (an HTML block page, a truncated download)."""
 
 
 def _parse(body: bytes) -> Any:
@@ -123,7 +120,9 @@ def parse_feed(feed: Feed, body: bytes) -> list[Item]:
         description: str | None
         if feed.type is FeedType.GOOGLE_NEWS:
             title, ref = _google_source(entry, title)
-            if ref is None or any(s in ref.name.lower() for s in SPAM_SOURCES):
+            if feed.source_id is not None:  # a `site:` search for one outlet: the feed names the outlet
+                ref = None
+            elif ref is None or any(s in ref.name.lower() for s in SPAM_SOURCES):
                 continue
             description = None  # Google's description is a list of related headlines, not a lede
         else:
@@ -143,3 +142,13 @@ def parse_feed(feed: Feed, body: bytes) -> list[Item]:
             )
         )
     return items
+
+
+def parse_body(feed: Feed, body: bytes) -> list[Item]:
+    """Any feed body -> items: a news sitemap or an RSS/Atom feed (Google News included)."""
+    if feed.type is FeedType.SITEMAP:
+        return parse_sitemap(feed, body)
+    return parse_feed(feed, body)
+
+
+__all__ = ["SPAM_SOURCES", "FeedParseError", "parse_body", "parse_feed"]

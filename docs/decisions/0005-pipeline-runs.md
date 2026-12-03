@@ -14,7 +14,7 @@ quota can be missing. The site (`apps/feed`) needs to know when to refresh its c
 - **One run at a time:** `pg_try_advisory_lock(0x7A6176696F74)` on a session (needs the direct, non-pooled
   connection). A second run exits at once with status `LOCKED` and exit code 0; the workflow's `concurrency`
   group guards the same thing on the Actions side.
-- **Every run is a `pipeline_run` row:** `RUNNING` at the start, then `OK`, `PARTIAL` (summaries failed or hit
+- **Every run is a `pipeline_run` row:** `RUNNING` at the start, then `OK`, `PARTIAL` (a feed dead for 6 h, ADR 0006; or summaries failed or hit
   quota) or `FAILED` (`error` = `<stage>: <exception>`), plus `counts` per stage and `duration_ms`. A row left
   `RUNNING` by a killed run is marked `FAILED` ("interrupted") by the next run. Exit code 1 only on `FAILED`.
 - **Models fail loudly:** an embedding error fails the run (no zero vectors). A missing `GEMINI_API_KEY` or a

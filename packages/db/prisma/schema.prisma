@@ -75,6 +75,8 @@ enum Topic {
 enum FeedType {
   RSS
   GOOGLE_NEWS
+  /// A Google News sitemap (<news:news> entries with title and publication date): an outlet's full last 2 days.
+  SITEMAP
 
   @@map("feed_type")
   @@schema("public")
@@ -131,14 +133,18 @@ model Source {
 
 model SourceFeed {
   id                  String      @id @default(cuid())
-  /// null for aggregator feeds (Google News topic feeds: the source comes from each item).
+  /// null for aggregator feeds (Google News topic feeds: the source comes from each item). A GOOGLE_NEWS feed
+  /// with a source is a `site:` search for that outlet.
   sourceId            String?     @map("source_id")
   url                 String      @unique
   type                FeedType    @default(RSS)
   /// Kind given to articles from this feed (a mivzakim feed yields FLASH items).
   articleKind         ArticleKind @default(ARTICLE) @map("article_kind")
   enabled             Boolean     @default(true)
-  /// Lower runs first; fallback feeds get a higher number.
+  /// Why the feed is off (e.g. "403 Cloudflare challenge from datacenter IPs"); null while enabled.
+  disabledReason      String?     @map("disabled_reason")
+  /// Lower runs first. >= 100 with a source = fallback: fetched only while none of the outlet's other feeds is
+  /// healthy (failing twice in a row, or nothing newer than 24 h).
   priority            Int         @default(0)
   etag                String?
   lastModified        String?     @map("last_modified")
@@ -146,9 +152,14 @@ model SourceFeed {
   lastOkAt            DateTime?   @map("last_ok_at") @db.Timestamptz(3)
   lastError           String?     @map("last_error")
   consecutiveFailures Int         @default(0) @map("consecutive_failures")
+  /// Entries in the body at the last successful read (a 304 keeps the previous value).
+  lastItemCount       Int?        @map("last_item_count")
+  /// Newest entry date in the body at the last successful read: old = the feed answers but stopped updating.
+  lastItemAt          DateTime?   @map("last_item_at") @db.Timestamptz(3)
   createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   source              Source?     @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  articles            Article[]
 
   @@index([sourceId])
   @@map("source_feed")
@@ -170,6 +181,8 @@ model Article {
   /// Time our pipeline first stored it.
   ingestedAt      DateTime                     @default(now()) @map("ingested_at") @db.Timestamptz(3)
   sourceId        String                       @map("source_id")
+  /// The feed that first delivered it (null for v1 rows): per-feed yield on `zaviot-coverage`.
+  feedId          String?                      @map("feed_id")
   storyId         String?                      @map("story_id")
   /// Cosine similarity to the story centroid when the article joined it.
   storySimilarity Float?                       @map("story_similarity")
@@ -179,6 +192,7 @@ model Article {
   /// Model id that produced `embedding`, e.g. "BAAI/bge-m3"; lets a model change re-embed old rows.
   embeddingModel  String?                      @map("embedding_model")
   source          Source                       @relation(fields: [sourceId], references: [id])
+  feed            SourceFeed?                  @relation(fields: [feedId], references: [id], onDelete: SetNull)
   story           Story?                       @relation(fields: [storyId], references: [id], onDelete: SetNull)
   labels          ArticleLabel?
 
@@ -187,6 +201,7 @@ model Article {
   @@index([storyId])
   @@index([kind, publishedAt(sort: Desc)])
   @@index([ingestedAt(sort: Desc)])
+  @@index([feedId, ingestedAt(sort: Desc)])
   @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "article_title_trgm_idx")
   @@map("article")
   @@schema("public")

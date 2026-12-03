@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://www.walla.co.il/news/breaking-news/383964473</loc>
+    <lastmod>2026-12-03T18:39:10+02:00</lastmod>
+    <news:news>
+      <news:publication>
+        <news:name><![CDATA[וואלה!]]></news:name>
+        <news:language>heb</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T18:39:10+02:00</news:publication_date>
+      <news:title><![CDATA[חמישה נפצעו בתאונת דרכים בשגב שלום – גבר כבן 30 במצב קשה]]></news:title>
+      <news:keywords><![CDATA[תאונת דרכים,פצוע קשה]]></news:keywords>
+    </news:news>
+    <image:image>
+      <image:loc>https://img.wcdn.co.il/3/7/5/1/3751628-46.jpg</image:loc>
+      <image:title><![CDATA[וואלה עדכונים ומבזקים בזמן אמת]]></image:title>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.walla.co.il/entertainment/music/383964469</loc>
+    <lastmod>2026-12-03T18:35:07+02:00</lastmod>
+    <news:news>
+      <news:publication>
+        <news:name><![CDATA[וואלה!]]></news:name>
+        <news:language>heb</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T18:35:07+02:00</news:publication_date>
+      <news:title><![CDATA[אומץ זה לא להפסיק לפחד. זה פשוט להמשיך]]></news:title>
+      <news:keywords><![CDATA[אודי תורג'מן,עמיר בניון,ברי סחרוף,יהורם גאון,נורית גלרון]]></news:keywords>
+    </news:news>
+    <image:image>
+      <image:loc>https://image-resizer-walla.walla.cloud/image/2026/12/1/images/1796314998463_walla-media-picture_1600x1066.webp</image:loc>
+      <image:title><![CDATA[אודי תורג'מן]]></image:title>
+      <image:caption><![CDATA[לא להסתתר יותר. אודי תורג'מן]]></image:caption>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.walla.co.il/news/law/383964472</loc>
+    <lastmod>2026-12-03T18:29:37+02:00</lastmod>
+    <news:news>
+      <news:publication>
+        <news:name><![CDATA[וואלה!]]></news:name>
+        <news:language>heb</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T18:29:37+02:00</news:publication_date>
+      <news:title><![CDATA[פרשת החשד לאונס בחולון: הוארך מעצרם של שישה מהקטינים]]></news:title>
+      <news:keywords><![CDATA[חולון,אונס,משטרת ישראל,אונס קבוצתי]]></news:keywords>
+    </news:news>
+    <image:image>
+      <image:loc>https://image-resizer-walla.walla.cloud/image/2026/12/1/images/1796137625613_walla-media-picture_1600x900.webp</image:loc>
+      <image:title><![CDATA[מחאה לתמיכה בנפגעת פרשת האונס הקבוצתי, חולון, 1 בדצמבר 2026]]></image:title>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.walla.co.il/news/politics/383964470</loc>
+    <lastmod>2026-12-03T18:25:47+02:00</lastmod>
+    <news:news>
+      <news:publication>
+        <news:name><![CDATA[וואלה!]]></news:name>
+        <news:language>heb</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T18:25:47+02:00</news:publication_date>
+      <news:title><![CDATA[לקראת לילה לבן עם הרבנים? זה מתווה הגיוס החדש שעל השולחן]]></news:title>
+      <news:keywords><![CDATA[חרדים,הקמת ממשלה,גדי איזנקוט,יצחק גולדקנופף,יעקב אשר,יצחק פינדרוס]]></news:keywords>
+    </news:news>
+    <image:image>
+      <image:loc>https://image-resizer-walla.walla.cloud/image/2026/11/2/images/1794117749954_walla-media-picture_2200x1341.webp</image:loc>
+      <image:title><![CDATA[יצחק גולדקנופף, מוטי בבצ'יק, נציגי יהדות התורה, סבב התייעצויות להקמת ממשלה, בית הנשיא, 5 בנובמבר 2026]]></image:title>
+    </image:image>
+  </url>
+</urlset>

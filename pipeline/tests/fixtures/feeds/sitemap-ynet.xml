@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+            <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"       
+            xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"> <url>
+                  <loc>https://www.ynet.co.il/news/article/bkvpom1gxl</loc>
+                  <news:news>
+                  <news:publication>
+                    <news:name>ynet ידיעות אחרונות</news:name>
+                    <news:language>he</news:language>
+                  </news:publication>
+                  <news:publication_date>2026-12-03T18:41:21+02:00</news:publication_date>
+                    <news:title>גבר נפצע קשה ואישה נפצעה בינוני בתאונת דרכים בשגב שלום</news:title>
+              </news:news>
+            </url>
+           <url>
+                  <loc>https://www.ynet.co.il/news/article/hjvtdfyx7l</loc>
+                  <news:news>
+                  <news:publication>
+                    <news:name>ynet ידיעות אחרונות</news:name>
+                    <news:language>he</news:language>
+                  </news:publication>
+                  <news:publication_date>2026-12-03T18:37:40+02:00</news:publication_date>
+                    <news:title>מנכ"ל אנבידיה: "מרגלת סינית? אליס הואנג לא הרימה שום דגל אדום"</news:title>
+              </news:news>
+            </url>
+           <url>
+                  <loc>https://www.ynet.co.il/news/article/ryhr7f1lqe</loc>
+                  <news:news>
+                  <news:publication>
+                    <news:name>ynet ידיעות אחרונות</news:name>
+                    <news:language>he</news:language>
+                  </news:publication>
+                  <news:publication_date>2026-12-03T18:36:04+02:00</news:publication_date>
+                    <news:title>מתקפה דרמטית של החות'ים: מפקד חיל הים הסורי נהרג בסעודיה</news:title>
+              </news:news>
+            </url>
+           <url>
+                  <loc>https://www.ynet.co.il/sport/article/s1tbrsa1qg</loc>
+                  <news:news>
+                  <news:publication>
+                    <news:name>ynet ידיעות אחרונות</news:name>
+                    <news:language>he</news:language>
+                  </news:publication>
+                  <news:publication_date>2026-12-03T18:32:00+02:00</news:publication_date>
+                    <news:title>האליפות נראית סגורה, הקרב על המקום השני מתחיל | תוכן גולשים</news:title>
+              </news:news>
+            </url>
+</urlset>

@@ -59,6 +59,20 @@ def title_key(title: str) -> str:
     return _PUNCT_WS.sub(" ", s).strip(" ")
 
 
+def _trigrams(s: str) -> set[str]:
+    out: set[str] = set()
+    for w in title_key(s).split():
+        w = f"  {w} "
+        out.update(w[i : i + 3] for i in range(len(w) - 2))
+    return out
+
+
+def trigram_similarity(a: str, b: str) -> float:
+    """About pg_trgm `similarity(normalize_title(a), normalize_title(b))`: shared / all word trigrams."""
+    ta, tb = _trigrams(a), _trigrams(b)
+    return len(ta & tb) / len(ta | tb) if ta and tb else 0.0
+
+
 def is_junk(title: str) -> bool:
     """Horoscopes, lottery results, weather and weekly Torah portions are never news stories."""
     return bool(JUNK.search(title))

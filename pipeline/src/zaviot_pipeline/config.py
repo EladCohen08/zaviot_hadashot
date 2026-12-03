@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     fetch_timeout_s: float = 15.0
     fetch_concurrency: int = 10
     fetch_retries: int = 2
+    fetch_budget_s: float = 240.0  # whole fetch; feeds not reached are skipped, not marked failed
+    feed_dead_after_hours: float = 6.0  # a feed failing this long is DEAD: logged, counted, run is PARTIAL
     max_article_age_hours: float = 72.0
 
     # --- summaries

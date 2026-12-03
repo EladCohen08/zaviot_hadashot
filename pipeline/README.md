@@ -12,6 +12,7 @@ TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:54340/postgres uv run pyt
 uv run zaviot-eval                         # story-grouping accuracy on the hand-labelled fixture
 uv run zaviot-eval --live                  # same, embedding with the real model (downloads bge-m3)
 DATABASE_URL=postgresql://… uv run zaviot-pipeline run   # one full run (downloads bge-m3 on first use)
+DATABASE_URL=postgresql://… uv run zaviot-coverage       # per-outlet yield and feed health (docs/ingest.md)
 docker build -t zaviot-pipeline . && docker run --rm -e DATABASE_URL=… zaviot-pipeline   # same, in a container
 ```
 
@@ -29,6 +30,7 @@ A run: advisory lock → `pipeline_run` row → ingest → embed → cluster →
 | `MODEL_CACHE_DIR` / `HF_HOME` | HF default | Where bge-m3 (~2.3 GB) is cached |
 | `REVALIDATE_URL`, `REVALIDATE_SECRET` | unset | Signed POST to the site after a good run (ADR 0005) |
 | `HEALTHCHECK_URL` | unset | Pinged after each run, `/fail` on failure |
+| `FETCH_BUDGET_S`, `FEED_DEAD_AFTER_HOURS` | 240, 6 | Whole-fetch budget; a feed failing this long is DEAD and the run PARTIAL |
 
 | Module | Role |
 |---|---|
@@ -36,9 +38,9 @@ A run: advisory lock → `pipeline_run` row → ingest → embed → cluster →
 | `text.py` | Cleaning, the dedupe key, the junk filter, gershayim normalisation |
 | `embedder.py` | `Embedder` protocol and the bge-m3 implementation; errors raise, never zero-fill |
 | `clustering.py` | Online centroid clustering, shared by production and the eval |
-| `ingest/` | Feeds → items: `fetch` (httpx, conditional GET, retries, per-host cap), `parse` (feedparser + Israeli-feed quirks, Google News source split), `prepare` (junk, age, outlet resolution, batch dedupe), `images` (og:image, capped) |
+| `ingest/` | Feeds → items: `fetch` (httpx, conditional GET, retries, Retry-After, per-host cap, run budget), `parse` (feedparser + Israeli-feed quirks, Google News source split), `sitemap` (Google News sitemaps), `prepare` (junk, age, outlet resolution, batch dedupe incl. Google copies), `images` (og:image, capped), `coverage` (`zaviot-coverage`). See [docs/ingest.md](../docs/ingest.md) |
 | `repository.py`, `db.py` | The `Repository` protocol and its psycopg 3 implementation (plain SQL against schema v2, one transaction per stage) |
-| `stages/` | `ingest` (fetch → parse → prepare → store, feed health in `source_feed`), `embed`, `cluster`, `summarize` |
+| `stages/` | `ingest` (fallback selection → fetch → parse → prepare → store, feed health and dead feeds), `embed`, `cluster`, `summarize` |
 | `summarizer.py` | `Summarizer` protocol, Gemini with a response schema, the StorySummaryV1 JSON (refs → article ids, framing by our leans) |
 | `runner.py`, `cli.py` | `zaviot-pipeline run`: lock, run row, stages, notify |
 | `evaluation/` | `zaviot-eval`: pairwise / B-cubed F1 and pair AUC on the committed fixture, CI guard |

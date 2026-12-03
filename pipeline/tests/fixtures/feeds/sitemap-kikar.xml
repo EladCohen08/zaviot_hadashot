@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://www.kikar.co.il/studio-kikar/chanukah-candle-lighting-halacha-guide</loc>
+    <news:news>
+      <news:publication>
+        <news:name>כיכר השבת</news:name>
+        <news:language>he</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T16:36:42Z</news:publication_date>
+      <news:title>לפני שאתם מדליקים: הטעויות הנפוצות בהלכות חנוכה ופסקי ההלכה המפתיעים • צפו</news:title>
+    </news:news>
+    <image:image>
+      <image:loc>https://i.kikar.co.il/2026/12/02/7e009360-ee74-11f1-8eb3-a51860060cb5__h1080_w1920.jpg</image:loc>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.kikar.co.il/hasidism/tzfat-rebbe-blessing-yeshiva-students</loc>
+    <news:news>
+      <news:publication>
+        <news:name>כיכר השבת</news:name>
+        <news:language>he</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T16:33:54Z</news:publication_date>
+      <news:title>מהי הסגולה המיוחדת שהעניק הרבי מעיר המקובלים לבחורי הישיבה בצפת?</news:title>
+    </news:news>
+    <image:image>
+      <image:loc>https://i.kikar.co.il/2026/12/03/aa4d5a50-ef34-11f1-957c-8d9e1fda3159__h5464_w8192.JPG</image:loc>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.kikar.co.il/zupnik/parashat-vayishlach</loc>
+    <news:news>
+      <news:publication>
+        <news:name>כיכר השבת</news:name>
+        <news:language>he</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T16:06:15Z</news:publication_date>
+      <news:title>מי תקף את יוסי עבדו בהפגנה? | &apos;זופניק בכיכר&apos; עם כל התמונות, הנייעס והחשיפות של השבוע</news:title>
+    </news:news>
+    <image:image>
+      <image:loc>https://i.kikar.co.il/2023/07/27/2e62e220-2c8c-11ee-807f-0bca5ec16dd4__h1080_w1920.png</image:loc>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.kikar.co.il/haredim/haredi-coalition-demands-finance-committee-veto</loc>
+    <news:news>
+      <news:publication>
+        <news:name>כיכר השבת</news:name>
+        <news:language>he</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T16:05:15Z</news:publication_date>
+      <news:title>המשא ומתן על חוק הגיוס: אלו הערבויות שביקשו ביהדות התורה מאיזנקוט</news:title>
+    </news:news>
+    <image:image>
+      <image:loc>https://i.kikar.co.il/2026/12/03/3b0cef30-ef33-11f1-957c-8d9e1fda3159__h900_w1600.jpg</image:loc>
+    </image:image>
+  </url>
+</urlset>

@@ -1,0 +1,100 @@
+# Ingest: how articles get in
+
+Stage 1 of the pipeline (`pipeline/src/zaviot_pipeline/stages/ingest.py`). Every run (15 min) it reads every
+enabled `source_feed`, parses, cleans, dedupes and stores new `article` rows in one transaction.
+Why it looks like this: `docs/decisions/0006-ingest-sources-and-health.md`. Research behind it (how Google
+News, Ground News, Techmeme, GDELT and open-source crawlers ingest) is summarised in that ADR.
+
+## Three kinds of feed per outlet
+
+| `source_feed.type` | What | Gives | Misses |
+|---|---|---|---|
+| `RSS` | the outlet's own RSS/Atom feed | lede, image, exact link | often only the last 10-30 items |
+| `SITEMAP` | the outlet's Google News sitemap (`<news:news>`) | every article of the last 2 days, title + time | lede, image (some have `<image:loc>`) |
+| `GOOGLE_NEWS` with a `source_id` | a Google News `site:<domain> when:3h` search | works when the site blocks datacenter IPs | redirect links (`news.google.com/rss/articles/...`), no lede, max 100 items a query |
+| `GOOGLE_NEWS` without a source | the 8 Hebrew Google News topic feeds | outlets we don't curate | as above |
+
+`priority` decides how a feed is used: below 50 = the outlet's own feeds; **50 = Google `site:` supplement,
+fetched every run**; **100 = fallback, fetched only while none of the outlet's other feeds is healthy**
+(healthy = fewer than 2 failures in a row and an item newer than 24 h). The seed
+(`packages/db/prisma/seed-data.ts`, `google: 'supplement' | 'fallback' | 'off'`) sets this per outlet.
+
+## Dedupe
+
+1. Canonical URL (`ingest/urls.py`): https, lower-case host, no tracking params, no trailing slash.
+2. Same outlet + same normalised title (`normalize_title`, 72 h).
+3. A Google copy of an outlet's own article: same outlet + trigram similarity of the titles >= 0.6 (pg_trgm
+   `similarity`, `text.trigram_similarity` in the batch). Google keeps the page `<title>`, outlet feeds often
+   don't: `| וואלה חדשות` tails are stripped first (`prepare.strip_outlet_suffix`). When the outlet's own link
+   arrives after the Google copy, the Google row's URL is replaced by it (`upgraded_google_links`).
+   Two outlet links with similar titles stay two articles (live-update pages).
+4. Google `site:` results with fewer than 3 words (author and tag pages) are junk.
+
+## Health: loud when a source breaks
+
+Per feed (`source_feed`): `last_ok_at`, `consecutive_failures`, `last_error`, `last_item_count`,
+`last_item_at` (newest item date in the body: old = the feed answers but stopped updating),
+`disabled_reason` (why a feed is off; set in the seed).
+
+Per run (`pipeline_run.counts`): `feeds` fetched, `feeds_standby` (fallbacks not needed), `feeds_failed`,
+`feeds_skipped` (run budget spent: not counted as a failure), **`feeds_dead`** (failing now and no success for
+`FEED_DEAD_AFTER_HOURS`, default 6) and `feeds_stale`. A run with a dead feed ends **`PARTIAL`**, and each dead
+feed is logged as `DEAD FEED (no success since ...) <url>: <error>`. The `/status` page reads both.
+
+Politeness: at most 2 requests at a time per host, 10 overall; conditional GET (ETag / Last-Modified);
+retries with jitter on 429/5xx; `Retry-After` honoured (capped at 30 s) and a 429 pauses the whole host; the
+whole fetch has a budget (`FETCH_BUDGET_S`, default 240 s) and feeds not reached are skipped, not failed;
+an 8 MB cap per body.
+
+## Coverage report
+
+```
+cd pipeline && DATABASE_URL=... uv run zaviot-coverage            # last 24 h
+uv run zaviot-coverage --hours 6 --json
+```
+
+Per curated outlet: articles stored in the window, split by path (`rss`, `sitemap`, `google_site`,
+`google_topic`, `unknown` = rows from before `article.feed_id`), feed states, then every feed that is DEAD,
+failing, stale or off with its error or reason. Status `SILENT` = enabled feeds but nothing stored.
+
+## Outlet audit (2026-12-03)
+
+Probed from this project's agent host (OVH, France) and from a GitHub Actions runner (Azure, US; the cron runs
+there). Native feeds that answer from both are enabled; the rest go through Google News.
+
+| Outlet | Own feeds used | Google `site:` | Note |
+|---|---|---|---|
+| ynet | 2 RSS + news sitemap | fallback | sitemap ~450 items / 2 days |
+| walla | 3 RSS + news sitemap (`today-all`) | supplement | |
+| haaretz | RSS + news sitemap | supplement | |
+| kikar | news sitemap | fallback | RSS host `a.kikar.co.il` is disallowed by robots.txt: off |
+| srugim, kipa, hidabroot, i24news, one, hamakom | RSS + news sitemap | supplement | i24news moved to i24news.co.il |
+| globes | RSS + news sitemap (`google-maps.ashx`) | supplement | |
+| zman-israel, sport5, themarker | news sitemap | supplement | |
+| n12 (mako) | 5 `rcs.mako.co.il` RSS | supplement | homepage feed 404 since mako moved news to n12.co.il (no feed, no sitemap): off |
+| maariv | 2 RSS (20 items each) | supplement (excludes 103fm, sport1 subdomains) | |
+| jdn, hamechadesh, mida, geektime | RSS | supplement | jdn/hamechadesh keep only 8-11 items; geektime is 403 from OVH, 200 from Actions |
+| israel-hayom | none | primary | RSS 403 (Akamai) from both: off |
+| c14 | none | primary | both feeds 403 (Cloudflare challenge) from both: off |
+| arutz-7 | none | primary | RSS 403 from Actions (works from OVH): off |
+| ice | none | primary | RSS stale (newest item > 24 h): off |
+| calcalist, kan, reshet-13, bhol, davar, makor-rishon, chabad-info, haipo, local-call, news1, bizportal | none | primary | 403 (Cloudflare/Akamai) or no feed |
+| glz, 103fm, sport1, idf | none | primary | no feed or sitemap; sport1 moved to sport1.maariv.co.il |
+| hamodia, haredim10 | none | off | DNS does not resolve and nothing in Google News: no source |
+
+Own feeds miss a lot even when they work: over a 6-hour window, Google News knew 568 articles from outlets
+with their own feeds that those feeds did not carry (maariv 79 of 86, n12 74 of 80, arutz-7 48 of 50, jdn 50 of
+52; ynet 9 of 68, kikar 3 of 83). That is why the Google `site:` feed is a supplement for most outlets and a
+fallback only where the outlet's sitemap already covers nearly everything (ynet, kikar).
+
+### robots.txt
+`news.google.com/robots.txt` disallows `/rss` for all agents; Google still publishes these feeds for feed
+readers, and the pipeline used its topic feeds before this change. Outlet sitemaps are listed in each outlet's
+own robots.txt. Polling volume: about 46 Google requests per 15-minute run.
+
+### Not done, and why
+- **Decoding Google redirect links** to the outlet's URL (`googlenewsdecoder`): works (needs the `SOCS`
+  consent cookie outside the US and `hl/gl/ceid` on the URL) but costs one ~130 KB page per link plus a POST,
+  and risks Google's bot check at our volume. Fuzzy same-outlet dedupe covers the duplicate problem instead.
+- **Homepage scraping**: every outlet has a feed, a sitemap or Google `site:` coverage.
+- **Bypassing bot walls** (headless browsers, residential proxies): not done on purpose.

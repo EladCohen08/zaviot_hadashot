@@ -113,7 +113,7 @@ def run_once(
             repo.finish_run(run_id, "FAILED", counts, error)
             return RunOutcome("FAILED", run_id, counts, error)
         counts["duration_ms"] = int((time.perf_counter() - t0) * 1000)
-        status = "PARTIAL" if counts.get("summaries_failed") else "OK"
+        status = "PARTIAL" if counts.get("summaries_failed") or counts.get("feeds_dead") else "OK"
         repo.finish_run(run_id, status, counts, None)
         log.info("run %s %s %s", run_id, status, counts)
         return RunOutcome(status, run_id, counts)

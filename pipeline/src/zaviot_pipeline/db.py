@@ -27,6 +27,14 @@ from zaviot_pipeline.summarizer import MAX_ARTICLES, StoryInput, SummaryArticle
 
 GOOGLE_PREFIX = "https://news.google.com/%"
 DEDUPE_WINDOW = "72 hours"
+# Google News copy vs the outlet's own link: same outlet and pg_trgm similarity of the normalised titles at or
+# above this (exact match for two outlet links). See prepare.GOOGLE_DUP_SIMILARITY.
+GOOGLE_DUP_SIMILARITY = 0.6
+# ...and published within 12 h of each other (a daily live blog, "יום 12" vs "יום 13", stays two articles).
+_CLOSE_IN_TIME = (
+    "(a.published_at IS NULL OR i.published_at IS NULL"
+    " OR abs(extract(epoch FROM a.published_at - i.published_at)) < 43200)"
+)
 
 
 # pg advisory lock key shared by every pipeline run ("zaviot" in hex). Needs a direct (non-pooled) connection:
@@ -65,7 +73,8 @@ class PostgresRepository:
     # ------------------------------------------------------------------ ingest
     def load_feeds(self) -> list[Feed]:
         rows = self.conn.execute(
-            """SELECT id, url, type::text, article_kind::text, source_id, etag, last_modified
+            """SELECT id, url, type::text, article_kind::text, source_id, etag, last_modified, priority,
+                      last_ok_at, consecutive_failures, last_item_at, created_at
                FROM source_feed WHERE enabled ORDER BY priority, url"""
         ).fetchall()
         return [
@@ -77,6 +86,11 @@ class PostgresRepository:
                 source_id=None if r[4] is None else str(r[4]),
                 etag=None if r[5] is None else str(r[5]),
                 last_modified=None if r[6] is None else str(r[6]),
+                priority=int(cast(int, r[7])),
+                last_ok_at=cast(dt.datetime | None, r[8]),
+                consecutive_failures=int(cast(int, r[9])),
+                last_item_at=cast(dt.datetime | None, r[10]),
+                created_at=cast(dt.datetime | None, r[11]),
             )
             for r in rows
         ]
@@ -110,7 +124,7 @@ class PostgresRepository:
         self.conn.execute(
             """CREATE TEMP TABLE IF NOT EXISTS incoming (
                  ord int, id text, url text, title text, description text, image_url text,
-                 kind article_kind, topic topic, published_at timestamptz, source_id text
+                 kind article_kind, topic topic, published_at timestamptz, source_id text, feed_id text
                ) ON COMMIT DELETE ROWS"""
         )
 
@@ -125,7 +139,7 @@ class PostgresRepository:
         with self.conn.cursor() as cur:
             with cur.copy(
                 "COPY incoming (ord, id, url, title, description, image_url, kind, topic, published_at, "
-                "source_id) FROM STDIN"
+                "source_id, feed_id) FROM STDIN"
             ) as cp:
                 for n, (aid, it) in enumerate(zip(ids, items, strict=True)):
                     cp.write_row(
@@ -140,41 +154,53 @@ class PostgresRepository:
                             it.topic.value if it.topic else None,
                             it.published_at,
                             it.source_id,
+                            it.feed_id or None,
                         )
                     )
             cur.execute(
-                f"""WITH pairs AS (
-                      SELECT DISTINCT ON (a.id) a.id AS article_id, i.url, i.description, i.image_url
+                f"""WITH pairs AS (  -- a stored Google row and the incoming outlet link that best matches it
+                      SELECT DISTINCT ON (a.id) a.id AS article_id, i.url, i.description, i.image_url,
+                             (a.title_norm = normalize_title(i.title)) AS exact,
+                             similarity(a.title_norm, normalize_title(i.title)) AS score
                       FROM incoming i
-                      JOIN article a ON a.source_id = i.source_id AND a.title_norm = normalize_title(i.title)
+                      JOIN article a ON a.source_id = i.source_id
+                       AND (a.title_norm = normalize_title(i.title)
+                            OR (similarity(a.title_norm, normalize_title(i.title)) >= %(sim)s
+                                AND {_CLOSE_IN_TIME}))
                       WHERE a.url LIKE %(g)s AND i.url NOT LIKE %(g)s
                         AND a.ingested_at > now() - interval '{DEDUPE_WINDOW}'
                         AND NOT EXISTS (SELECT 1 FROM article x WHERE x.url = i.url)
-                      ORDER BY a.id, i.ord),
+                      ORDER BY a.id, exact DESC, score DESC, i.ord),
                     cand AS (  -- one Google row per outlet URL, or the url unique index breaks
-                      SELECT DISTINCT ON (url) * FROM pairs ORDER BY url, article_id)
+                      SELECT DISTINCT ON (url) * FROM pairs ORDER BY url, exact DESC, score DESC, article_id)
                     UPDATE article a
                     SET url = c.url,
                         description = coalesce(a.description, c.description),
                         image_url = coalesce(a.image_url, c.image_url)
                     FROM cand c WHERE a.id = c.article_id""",
-                {"g": GOOGLE_PREFIX},
+                {"g": GOOGLE_PREFIX, "sim": GOOGLE_DUP_SIMILARITY},
             )
             upgraded = cur.rowcount
             cur.execute(
                 f"""INSERT INTO article (id, url, title, title_norm, description, image_url, kind, topic,
-                                         published_at, source_id)
+                                         published_at, source_id, feed_id)
                     SELECT i.id, i.url, i.title, normalize_title(i.title), i.description, i.image_url, i.kind,
-                           i.topic, i.published_at, i.source_id
+                           i.topic, i.published_at, i.source_id,
+                           (SELECT f.id FROM source_feed f WHERE f.id = i.feed_id)
                     FROM incoming i
                     WHERE NOT EXISTS (SELECT 1 FROM article a WHERE a.url = i.url)
                       AND NOT EXISTS (
                         SELECT 1 FROM article a
-                        WHERE a.source_id = i.source_id AND a.title_norm = normalize_title(i.title)
+                        WHERE a.source_id = i.source_id
+                          AND (a.title_norm = normalize_title(i.title)
+                               OR (i.url LIKE %(g)s AND a.url NOT LIKE %(g)s
+                                   AND similarity(a.title_norm, normalize_title(i.title)) >= %(sim)s
+                                   AND {_CLOSE_IN_TIME}))
                           AND a.ingested_at > now() - interval '{DEDUPE_WINDOW}')
                     ORDER BY i.ord
                     ON CONFLICT (url) DO NOTHING
-                    RETURNING id"""
+                    RETURNING id""",
+                {"g": GOOGLE_PREFIX, "sim": GOOGLE_DUP_SIMILARITY},
             )
             new_ids = {str(r[0]) for r in cur.fetchall()}
             cur.execute("TRUNCATE incoming")
@@ -182,6 +208,8 @@ class PostgresRepository:
         return StoredArticles(inserted, upgraded, len(items) - len(inserted) - upgraded)
 
     def record_fetches(self, results: Sequence[FetchResult]) -> None:
+        """Feed health after a fetch. Skipped feeds (run budget spent) are left as they were; a 304 keeps the
+        last item count and date."""
         with self.conn.cursor() as cur:
             cur.executemany(
                 """UPDATE source_feed SET
@@ -191,11 +219,22 @@ class PostgresRepository:
                      consecutive_failures = CASE WHEN %(ok)s THEN 0 ELSE consecutive_failures + 1 END,
                      etag = CASE WHEN %(ok)s THEN %(etag)s ELSE etag END,
                      last_modified = CASE WHEN %(ok)s THEN %(lm)s ELSE last_modified END,
+                     last_item_count = coalesce(%(n)s, last_item_count),
+                     last_item_at = coalesce(%(newest)s, last_item_at),
                      updated_at = now()
                    WHERE id = %(id)s""",
                 [
-                    {"ok": r.ok, "error": r.error, "etag": r.etag, "lm": r.last_modified, "id": r.feed.id}
+                    {
+                        "ok": r.ok,
+                        "error": r.error,
+                        "etag": r.etag,
+                        "lm": r.last_modified,
+                        "n": r.item_count,
+                        "newest": r.newest_item_at,
+                        "id": r.feed.id,
+                    }
                     for r in results
+                    if not r.skipped
                 ],
             )
 

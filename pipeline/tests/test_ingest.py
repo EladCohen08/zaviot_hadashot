@@ -175,6 +175,7 @@ def make_repo() -> FakeRepository:
             type=FeedType.RSS,
             kind=ArticleKind.ARTICLE,
             source_id="s-c14",
+            last_ok_at=NOW - dt.timedelta(hours=1),  # failing, not yet dead
         ),
         Feed(
             id="html",
@@ -182,6 +183,7 @@ def make_repo() -> FakeRepository:
             type=FeedType.RSS,
             kind=ArticleKind.ARTICLE,
             source_id="s-ih",
+            last_ok_at=NOW - dt.timedelta(hours=1),
         ),
     ]
     sources = [YNET, SourceRow("s-maariv", "maariv", "מעריב", "maariv.co.il")]
@@ -202,6 +204,7 @@ def test_ingest_stage_end_to_end_with_fakes() -> None:
     counts = run_ingest(repo, Settings(), now=NOW, fetcher=fixture_fetcher(MAPPING), image_finder=no_images)
     assert counts["feeds"] == 5
     assert counts["feeds_failed"] == 2  # 403 and an HTML block page
+    assert counts["feeds_dead"] == 0  # both last worked an hour ago
     assert counts["inserted"] == len(repo.articles) > 0
     assert counts["images_found"] == 0  # every outlet item in the fixtures carries an image already
     assert {f.feed.id: f.ok for f in repo.fetches} == {

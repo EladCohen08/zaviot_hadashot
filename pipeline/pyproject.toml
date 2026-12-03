@@ -21,6 +21,7 @@ dependencies = [
 [project.scripts]
 zaviot-pipeline = "zaviot_pipeline.cli:main"
 zaviot-eval = "zaviot_pipeline.evaluation.cli:main"
+zaviot-coverage = "zaviot_pipeline.ingest.coverage:main"
 
 [dependency-groups]
 dev = [

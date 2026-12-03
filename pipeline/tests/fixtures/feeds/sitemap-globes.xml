@@ -1,0 +1,59 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://www.globes.co.il/news/article.aspx?did=1001566193</loc>
+    <news:news>
+      <news:publication>
+        <news:name>גלובס</news:name>
+        <news:language>he</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T18:30:00+02:00</news:publication_date>
+      <news:title>המשקיעה הגדולה באנבידיה וטסלה "נמכרה" - מבלי שהחברה ידעה על כך</news:title>
+      <news:keywords>זום גלובלי,אנבידיה,טסלה,NETFLIX (נטפליקס),אמזון,בינה מלאכותית,את'ריום,מטבעות דיגיטליים (קריפטו)</news:keywords>
+      <news:stock_tickers>
+      </news:stock_tickers>
+    </news:news>
+  </url>
+  <url>
+    <loc>https://www.globes.co.il/news/article.aspx?did=1001566257</loc>
+    <news:news>
+      <news:publication>
+        <news:name>גלובס</news:name>
+        <news:language>he</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T18:17:00+02:00</news:publication_date>
+      <news:title>הבנק של פאלמר לאקי עושה עלייה: "תבחרו בנקים שמאמינים בביטחון המדינה שלכם"</news:title>
+      <news:keywords>ארבור (Erebor),אנדוריל,בנקים,תעשיות ביטחוניות,הייטק,מימון,אלביט מערכות,דיפנס טק,התעשייה האווירית (תע"א),ארה"ב</news:keywords>
+      <news:stock_tickers>
+      </news:stock_tickers>
+    </news:news>
+  </url>
+  <url>
+    <loc>https://www.globes.co.il/news/article.aspx?did=1001566284</loc>
+    <news:news>
+      <news:publication>
+        <news:name>גלובס</news:name>
+        <news:language>he</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T18:09:00+02:00</news:publication_date>
+      <news:title>רציתי להפקיד כסף בפיקדון בבנק. ההצעה שקיבלתי הייתה מביכה</news:title>
+      <news:keywords>גם זה קרה פה,פיקדונות,פיננסים,בנקים בישראל,אינפלציה,שוק ההון,נאסד"ק,יוקר המחיה,משרד החקלאות,משרד הבריאות</news:keywords>
+      <news:stock_tickers>
+      </news:stock_tickers>
+    </news:news>
+  </url>
+  <url>
+    <loc>https://www.globes.co.il/news/article.aspx?did=1001565944</loc>
+    <news:news>
+      <news:publication>
+        <news:name>גלובס</news:name>
+        <news:language>he</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-03T18:00:00+02:00</news:publication_date>
+      <news:title>איזו מניה הפכה להשקעה הכי גדולה של וורן באפט?</news:title>
+      <news:keywords>החידון הכלכלי,וורן באפט,ברקשייר האת'וויי,דירות,ביל אקמן,וול סטריט,ביטול עסקה,נדל"ן,הצפנה,מטרו</news:keywords>
+      <news:stock_tickers>
+      </news:stock_tickers>
+    </news:news>
+  </url>
+</urlset>

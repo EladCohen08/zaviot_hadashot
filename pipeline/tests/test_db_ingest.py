@@ -132,3 +132,107 @@ def test_two_google_rows_one_outlet_link_does_not_break_unique_url(repo: Postgre
     assert r.upgraded == 1
     urls = sorted(str(u) for (u,) in repo.conn.execute("SELECT url FROM article").fetchall())
     assert urls == ["https://news.google.com/rss/articles/B", "https://www.ynet.co.il/real"]
+
+
+def test_feed_health_columns_and_feed_id(repo: PostgresRepository) -> None:
+    seed(repo)
+    repo.conn.execute(
+        """INSERT INTO source_feed (id, source_id, url, type, priority, consecutive_failures)
+           VALUES ('f3', 's-ynet', 'https://www.ynet.co.il/sitemap', 'SITEMAP', 100, 3)"""
+    )
+    f1, f2, f3 = repo.load_feeds()
+    assert (f3.type, f3.priority, f3.consecutive_failures, f3.is_fallback) == (FeedType.SITEMAP, 100, 3, True)
+    newest = NOW.replace(microsecond=0)
+    with repo.transaction():
+        repo.record_fetches(
+            [
+                FetchResult(f1, b"", 200, item_count=7, newest_item_at=newest),
+                FetchResult(f2, None, None, "run budget spent", skipped=True),  # untouched
+                FetchResult(f3, None, 304),  # not modified: keeps count, resets failures
+            ]
+        )
+    rows = repo.conn.execute(
+        "SELECT id, last_item_count, last_item_at, last_fetched_at IS NOT NULL, consecutive_failures "
+        "FROM source_feed ORDER BY id"
+    ).fetchall()
+    assert rows == [("f1", 7, newest, True, 0), ("f2", None, None, False, 0), ("f3", None, None, True, 0)]
+    assert repo.load_feeds()[0].last_item_at == newest
+
+    a, b = item("א", "https://www.ynet.co.il/1"), item("ב", "https://www.ynet.co.il/2")
+    a.feed_id, b.feed_id = "f1", "no-such-feed"
+    with repo.transaction():
+        repo.store_articles([a, b])
+    got = repo.conn.execute("SELECT url, feed_id FROM article ORDER BY url").fetchall()
+    assert got == [("https://www.ynet.co.il/1", "f1"), ("https://www.ynet.co.il/2", None)]
+
+
+def test_google_copy_with_a_reworded_title_is_one_article(repo: PostgresRepository) -> None:
+    seed(repo)
+    outlet = 'מקורבו של בנט: "זה לא קל, אבל ממשיכים קדימה"'
+    google = 'מקורבו של בנט לוואלה: "זה לא קל, אבל ממשיכים קדימה"'
+    with repo.transaction():
+        repo.store_articles([item(outlet, "https://www.ynet.co.il/a")])
+    with repo.transaction():  # the Google copy arrives later: skipped
+        r = repo.store_articles([item(google, "https://news.google.com/rss/articles/G1")])
+    assert (len(r.inserted), r.skipped) == (0, 1)
+    with repo.transaction():  # a different story from the same outlet is not swallowed
+        r = repo.store_articles([item("שתי צעירות נפצעו קשה", "https://news.google.com/rss/articles/G2")])
+    assert len(r.inserted) == 1
+    with repo.transaction():  # Google first, outlet link later: the Google row is upgraded
+        repo.store_articles(
+            [item("הכנסת אישרה את התקציב בקריאה שלישית", "https://news.google.com/rss/articles/G3")]
+        )
+        r = repo.store_articles(
+            [item("הכנסת אישרה את התקציב בקריאה שלישית הלילה", "https://www.ynet.co.il/b")]
+        )
+    assert (len(r.inserted), r.upgraded) == (0, 1)
+    with repo.transaction():  # two outlet links with similar titles stay two articles (live updates)
+        r = repo.store_articles([item(outlet + " עדכון", "https://www.ynet.co.il/c")])
+    assert len(r.inserted) == 1
+
+
+def test_google_row_upgrades_to_its_best_match_not_the_first(repo: PostgresRepository) -> None:
+    # review finding: an earlier, merely similar outlet link must not take the Google row's place
+    seed(repo)
+    with repo.transaction():
+        repo.store_articles(
+            [item("הכנסת אישרה את התקציב בקריאה שלישית", "https://news.google.com/rss/articles/G")]
+        )
+    with repo.transaction():
+        r = repo.store_articles(
+            [
+                item("הכנסת אישרה את התקציב בקריאה ראשונה", "https://www.ynet.co.il/first"),
+                item("הכנסת אישרה את התקציב בקריאה שלישית", "https://www.ynet.co.il/third"),
+            ]
+        )
+    assert (r.upgraded, len(r.inserted)) == (1, 1)
+    rows = {str(u): str(t) for u, t in repo.conn.execute("SELECT url, title FROM article").fetchall()}
+    assert rows == {
+        "https://www.ynet.co.il/third": "הכנסת אישרה את התקציב בקריאה שלישית",
+        "https://www.ynet.co.il/first": "הכנסת אישרה את התקציב בקריאה ראשונה",
+    }
+
+
+def test_daily_live_blogs_from_google_stay_separate(repo: PostgresRepository) -> None:
+    seed(repo)
+    day12, day13 = (
+        item("עדכונים שוטפים: המלחמה באיראן, יום 12", "https://news.google.com/rss/articles/D12"),
+        item("עדכונים שוטפים: המלחמה באיראן, יום 13", "https://news.google.com/rss/articles/D13"),
+    )
+    day12.published_at = NOW - dt.timedelta(days=1)
+    with repo.transaction():
+        repo.store_articles([day12])
+    with repo.transaction():  # Google vs Google and a day apart: both kept
+        assert len(repo.store_articles([day13]).inserted) == 1
+
+
+def test_empty_body_keeps_the_last_item_date(repo: PostgresRepository) -> None:
+    seed(repo)
+    f1, _ = repo.load_feeds()
+    old = (NOW - dt.timedelta(days=3)).replace(microsecond=0)
+    with repo.transaction():
+        repo.record_fetches([FetchResult(f1, b"", 200, item_count=3, newest_item_at=old)])
+        repo.record_fetches([FetchResult(f1, b"", 200, item_count=0, newest_item_at=None)])
+    f1 = repo.load_feeds()[0]
+    assert f1.last_item_at == old  # still stale, so the outlet's fallback still runs
+    assert f1.created_at is not None
