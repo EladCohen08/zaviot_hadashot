@@ -52,7 +52,9 @@ class Settings(BaseSettings):
     summary_model: str = "gemini-3.5-flash-lite"
     summary_cap_per_run: int = 40
     summary_timeout_s: float = 30.0  # per attempt; up to 3 attempts on 5xx
-    summary_budget_s: float = 240.0  # no new call after this; the job's whole timeout is 14 min
+    # No new call after this. The free tier allows ~15 calls a minute (measured: ~11 a minute sequentially,
+    # 429 past ~17 in a minute), so a longer budget only makes the run slower; stale stories wait 15 min.
+    summary_budget_s: float = 90.0
 
     # --- side effects at the end of a run (all optional)
     revalidate_url: str | None = None

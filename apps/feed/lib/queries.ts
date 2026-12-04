@@ -85,6 +85,34 @@ export const getStory = cache(async (id: string): Promise<StoryDetail | null> =>
   return row ? toStoryDetail(row as RawStory) : null;
 });
 
+/**
+ * Stories near this one: similar title (pg_trgm), same topic as a tiebreak, within a week of it.
+ * Trigram similarity on Hebrew titles is rough, so a floor keeps unrelated stories out.
+ */
+export const getRelatedStories = cache(async (id: string, limit = 4): Promise<StoryListItem[]> => {
+  const ids = await prisma.$queryRaw<{ id: string }[]>`
+    select s.id
+    from story s, (select title, topic, last_activity_at from story where id = ${id}) me
+    where s.id <> ${id}
+      and s.source_count >= 2
+      and s.last_activity_at between me.last_activity_at - interval '7 days'
+                                 and me.last_activity_at + interval '7 days'
+      and similarity(s.title, me.title) + case when s.topic = me.topic then 0.08 else 0 end >= 0.2
+    order by similarity(s.title, me.title) + case when s.topic = me.topic then 0.08 else 0 end desc,
+             s.source_count desc
+    limit ${limit}`;
+  if (ids.length === 0) return [];
+  const order = new Map(ids.map((r, i) => [r.id, i]));
+  const rows = await prisma.story.findMany({
+    where: { id: { in: ids.map((r) => r.id) } },
+    select: storySelect,
+  });
+  return rows
+    .map((r) => toStoryListItem(r as RawStory))
+    .filter(isMultiSource)
+    .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+});
+
 /** Story ids to prerender at build time; the rest render on first visit and are then cached. */
 export async function getRecentStoryIds(limit = 20): Promise<string[]> {
   const rows = await prisma.story.findMany({
@@ -94,6 +122,17 @@ export async function getRecentStoryIds(limit = 20): Promise<string[]> {
     take: limit,
   });
   return rows.map((r) => r.id);
+}
+
+/** Stories for the sitemap: id and last change, newest first. */
+export async function getSitemapStories(limit = 5000): Promise<{ id: string; updatedAt: Date }[]> {
+  const rows = await prisma.story.findMany({
+    where: { sourceCount: { gte: 2 } },
+    select: { id: true, lastActivityAt: true },
+    orderBy: { lastActivityAt: 'desc' },
+    take: limit,
+  });
+  return rows.map((r) => ({ id: r.id, updatedAt: r.lastActivityAt }));
 }
 
 /** Every day with at least one multi-source story: counts and its widest story, newest day first. */

@@ -2069,3 +2069,9 @@ a.outlet-link:hover {
 .row[data-read] .h-m {
   color: var(--muted);
 }
+.next-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}

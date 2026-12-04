@@ -8,9 +8,24 @@ import { StoryList } from '@/components/story/StoryRow';
 import { addDays } from '@/lib/days';
 import { formatDayMonth, formatTime, israelDay } from '@/lib/format';
 import { getFlashes, getHomeFeed } from '@/lib/queries';
+import { jsonLd, SITE_NAME, SITE_URL } from '@/lib/site';
 import { TOPICS } from '@/lib/topics';
 
 export const revalidate = 300;
+export const metadata = { alternates: { canonical: '/' } };
+
+const SITE_LD = jsonLd({
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: SITE_NAME,
+  url: SITE_URL,
+  inLanguage: 'he',
+  potentialAction: {
+    '@type': 'SearchAction',
+    target: { '@type': 'EntryPoint', urlTemplate: `${SITE_URL}/search?q={search_term_string}` },
+    'query-input': 'required name=search_term_string',
+  },
+});
 
 function newest(times: (string | undefined)[]): string | null {
   let best: string | null = null;
@@ -34,6 +49,8 @@ export default async function HomePage() {
 
   return (
     <div className="wrap">
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: constant escaped JSON-LD */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: SITE_LD }} />
       <div className="dateline num">
         <span>{day ? formatDayMonth(day) : ''}</span>
         <span>{day ? `עודכן ${formatTime(day)}` : ''}</span>
