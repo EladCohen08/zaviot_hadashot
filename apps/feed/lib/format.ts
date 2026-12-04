@@ -84,3 +84,20 @@ export function formatAge(v: string | Date | null | undefined, now: Date = new D
 export function formatCount(n: number, one: string, many: string): string {
   return n === 1 ? `${one} אחד` : `${n.toLocaleString('he-IL')} ${many}`;
 }
+
+const Q = /["״“”„]/;
+
+/**
+ * A headline without its own outer quote marks, so wrapping it in ״…״ never doubles them:
+ * a pair around the whole title goes, and so does one dangling mark at either end.
+ */
+export function unquote(s: string): string {
+  const t = s.trim();
+  const marks = [...t].filter((ch) => Q.test(ch)).length;
+  if (t.length > 2 && Q.test(t[0]) && Q.test(t[t.length - 1]) && marks === 2) return t.slice(1, -1).trim();
+  if (marks % 2 === 1) {
+    if (Q.test(t[t.length - 1])) return t.slice(0, -1).trim();
+    if (Q.test(t[0])) return t.slice(1).trim();
+  }
+  return t;
+}

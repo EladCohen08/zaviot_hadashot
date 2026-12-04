@@ -91,7 +91,6 @@ export function SiteFooter() {
         <nav aria-label="על האתר">
           <Link href="/methodology">איך זה עובד</Link>
           <Link href="/sources">מקורות ובעלות</Link>
-          <Link href="/status">סטטוס</Link>
         </nav>
       </div>
     </footer>

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { formatDayMonth, formatTime, israelDay } from '@/lib/format';
+import { formatDayMonth, formatTime, israelDay, unquote } from '@/lib/format';
 import { coverageLabel } from '@/lib/lean';
 import { topicLabel } from '@/lib/topics';
 import type { StoryListItem } from '@/lib/types';
@@ -61,7 +61,7 @@ export function StoryRow({ story, day }: { story: StoryListItem; day: string | n
             {contrast.map((h, i) => (
               <span key={h.articleId}>
                 {i > 0 ? ' · ' : ''}
-                <b>{h.outlet.name}</b>: ״{h.title}״
+                <b>{h.outlet.name}</b>: ״{unquote(h.title)}״
               </span>
             ))}
           </p>

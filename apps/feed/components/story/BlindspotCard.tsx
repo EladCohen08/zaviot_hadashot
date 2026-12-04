@@ -10,7 +10,7 @@ export function BlindspotCard({ story }: { story: StoryListItem }) {
     names.length > 4 ? `${names.slice(0, 4).join(', ')} ועוד ${names.length - 4}` : names.join(', ');
   return (
     <div className="blind-card">
-      <span className="badge-blind">◐ {blindspotBadge(story.blindspot)}</span>
+      <span className="badge-blind">◐ {blindspotBadge(story.blindspot, story.coverage)}</span>
       <h3 className="h-s">
         <Link href={`/story/${story.id}`} className="hl-link stretch">
           {story.title}

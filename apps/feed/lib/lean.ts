@@ -56,8 +56,7 @@ export function blindspotSide(c: Coverage): Side | null {
 
 /** Short reading of the bar for list rows. Empty when there is nothing honest to say. */
 export function coverageLabel(c: Coverage, blindspot: Side | null = blindspotSide(c)): string {
-  if (blindspot === 'right') return 'רק בתקשורת הימין';
-  if (blindspot === 'left') return 'רק בתקשורת השמאל';
+  if (blindspot) return blindspotBadge(blindspot, c);
   const n = rated(c);
   if (n < 2) return '';
   if (c.left > 0 && c.right > 0) {
@@ -71,8 +70,11 @@ export function coverageLabel(c: Coverage, blindspot: Side | null = blindspotSid
   return c.right > 0 ? 'מרכז וימין' : 'מרכז ושמאל';
 }
 
-export function blindspotBadge(side: Side): string {
-  return side === 'right' ? 'רק בתקשורת הימין' : 'רק בתקשורת השמאל';
+/** "Only" when the other side is silent, "almost only" when an outlet there reported too. */
+export function blindspotBadge(side: Side, c?: Coverage): string {
+  const other: Side = side === 'right' ? 'left' : 'right';
+  const only = c && c[other] > 0 ? 'כמעט רק' : 'רק';
+  return `${only} בתקשורת ${side === 'right' ? 'הימין' : 'השמאל'}`;
 }
 
 /** Who stayed silent, stated only as far as the counts support it. */

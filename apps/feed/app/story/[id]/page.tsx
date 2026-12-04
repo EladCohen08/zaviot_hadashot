@@ -95,7 +95,7 @@ export default async function StoryPage({ params }: Params) {
               {related.length > 0 ? 'סיפורים קשורים' : 'להמשיך לקרוא'}
               <span>מאותו שבוע</span>
             </h2>
-            {related.length > 0 ? <StoryList stories={related} day={story.updatedAt} /> : null}
+            {related.length > 0 ? <StoryList stories={related} day={new Date().toISOString()} /> : null}
             <p className="next-links">
               <Link href={`/archive/${day}`} className="btn ghost">
                 כל הסיפורים של {formatDayShort(day)}

@@ -42,6 +42,9 @@ describe('coverageLabel', () => {
     expect(coverageLabel({ left: 1, center: 4, right: 2, unrated: 0, total: 7 })).toBe('כיסוי מאוזן');
     expect(coverageLabel({ left: 0, center: 2, right: 2, unrated: 0, total: 4 })).toBe('נוטה ימינה');
     expect(coverageLabel({ left: 0, center: 0, right: 3, unrated: 0, total: 3 })).toBe('רק בתקשורת הימין');
+    expect(coverageLabel({ left: 1, center: 0, right: 5, unrated: 0, total: 6 })).toBe(
+      'כמעט רק בתקשורת הימין',
+    );
     expect(coverageLabel({ left: 0, center: 3, right: 0, unrated: 0, total: 3 })).toBe('מקורות מרכז');
   });
   it('says nothing with fewer than 2 rated outlets', () => {

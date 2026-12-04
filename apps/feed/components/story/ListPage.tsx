@@ -24,13 +24,19 @@ export function ListPage({
   /** Shown above the list, under the header. */
   hero?: React.ReactNode;
 }) {
-  const day = stories[0]?.updatedAt ?? null;
+  const day = new Date().toISOString();
   return (
     <div className="wrap">
       <header className="page-head">
         {kicker ? <div className="kicker">{kicker}</div> : null}
         <h1 className="h-xl">{title}</h1>
-        {intro ? <p className="lede">{intro}</p> : null}
+        {intro ? (
+          typeof intro === 'string' ? (
+            <p className="lede">{intro}</p>
+          ) : (
+            <div className="lede">{intro}</div>
+          )
+        ) : null}
       </header>
       <div className={aside ? 'two' : undefined}>
         <div>
