@@ -112,7 +112,6 @@ test('an outlet page opens from the sources table', async ({ page }) => {
   expect(bad?.status()).toBe(404);
 });
 
-<<<<<<< HEAD
 test('findable and installable: sitemap, robots, manifest, structured data', async ({ request, page }) => {
   const sitemap = await request.get('/sitemap.xml');
   expect(sitemap.status()).toBe(200);
@@ -122,13 +121,16 @@ test('findable and installable: sitemap, robots, manifest, structured data', asy
   expect(manifest.dir).toBe('rtl');
   expect(manifest.icons.length).toBeGreaterThan(1);
   await page.goto('/story/e2e-lead');
-  const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? '{}');
+  const ld = JSON.parse(
+    (await page.locator('script[type="application/ld+json"]').first().textContent()) ?? '{}',
+  );
   expect(ld['@type']).toBe('NewsArticle');
-=======
-test('share cards render as PNG (story and daily blindspot)', async (request ) => 
+});
+
+test('share cards render as PNG (story and daily blindspot)', async ({ request }) => {
   for (const path of ['/story/e2e-lead/opengraph-image', '/blindspot/opengraph-image', '/opengraph-image']) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(200);
     expect(res.headers()['content-type']).toContain('image/png');
   }
->>>>>>> origin/main);
+});
