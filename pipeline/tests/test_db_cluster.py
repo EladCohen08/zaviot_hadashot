@@ -145,7 +145,7 @@ def test_late_article_outside_the_window_is_still_grouped(repo: PostgresReposito
     assert run_cluster(repo, S, now=NOW, model=M)["clustered"] == 1
 
 
-def test_embed_oldest_first_and_never_a_settled_row(repo: PostgresRepository) -> None:
+def test_embed_newest_first_and_never_a_settled_row(repo: PostgresRepository) -> None:
     seed_sources(repo)
     ids = store(repo, ("a: 1", "ynet", 0), ("a: 2", "ynet", 1), ("a: 3", "ynet", 2))
     repo.conn.execute(
@@ -154,7 +154,10 @@ def test_embed_oldest_first_and_never_a_settled_row(repo: PostgresRepository) ->
         [ids[0]],
     )
     since, ingested = NOW - dt.timedelta(hours=72), NOW - dt.timedelta(hours=48)
-    assert [aid for aid, _ in repo.articles_to_embed(since, ingested, 10)] == [ids[1], ids[2]]
+    assert [aid for aid, _ in repo.articles_to_embed(since, ingested, 10)] == [ids[2], ids[1]]
+    assert [aid for aid, _ in repo.articles_to_embed(since, ingested, 1)] == [
+        ids[2]
+    ]  # a backlog: today first
 
 
 def test_prune_slims_settled_rows_and_drops_unshown_ones(repo: PostgresRepository) -> None:

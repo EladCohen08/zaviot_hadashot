@@ -94,7 +94,7 @@ class Repository(Protocol):
         self, since: dt.datetime, ingested_since: dt.datetime, limit: int
     ) -> list[tuple[str, str]]:
         """(id, title) of articles with no embedding that grouping can still reach (published, else ingested,
-        since `since`, or ingested since `ingested_since`), oldest first. Settled rows whose vector was pruned
+        since `since`, or ingested since `ingested_since`), newest first. Settled rows whose vector was pruned
         are never re-embedded."""
         ...
 
