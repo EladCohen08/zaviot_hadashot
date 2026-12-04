@@ -153,3 +153,12 @@ export interface FailingFeed {
   failures: number;
   lastOkAt: string | null;
 }
+
+export interface ArchiveDay {
+  /** Israel calendar day, "YYYY-MM-DD". */
+  day: string;
+  storyCount: number;
+  blindspotCount: number;
+  /** The day's widest story. */
+  top: { id: string; title: string; sourceCount: number };
+}
