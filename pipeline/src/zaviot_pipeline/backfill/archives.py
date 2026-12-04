@@ -61,7 +61,7 @@ class Archive:
     newest: int = 1  # measured newest file number; newer ones are probed for
     older: Literal[-1, 1] = -1  # -1: lower numbers are older; 1: higher numbers are older (ynet's pages)
     path_prefixes: tuple[str, ...] = ()  # keep only these URL paths (mako: news, not TV shows)
-    path_excludes: tuple[str, ...] = ()  # drop URLs whose path has one of these (pages that always answer 403)
+    path_excludes: tuple[str, ...] = ()  # drop URLs whose path has one of these (pages always 403)
     url_date: bool = False  # the URL carries the publish date (/2026-10-01/): a better hint than lastmod
     max_files: int = 40
     user_agent: str | None = None  # instead of the pipeline's, for sitemaps and pages
