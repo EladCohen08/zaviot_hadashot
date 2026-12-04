@@ -7,6 +7,8 @@ const nextConfig = {
   experimental: { inlineCss: true },
   transpilePackages: ['@zaviot/db'],
   serverExternalPackages: ['@prisma/client'],
+  // Share cards read their fonts from disk at request time (lib/og/card.tsx); make sure they ship with the functions.
+  outputFileTracingIncludes: { '/**/*': ['./lib/og-fonts/*.ttf'] },
   webpack: (config, { isServer }) => {
     if (isServer) {
       config.resolve.alias['@zaviot/db'] = path.join(__dirname, '../../packages/db/src/index.ts');
