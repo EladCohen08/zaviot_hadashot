@@ -124,6 +124,17 @@ export async function getRecentStoryIds(limit = 20): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
+/** Stories for the sitemap: id and last change, newest first. */
+export async function getSitemapStories(limit = 5000): Promise<{ id: string; updatedAt: Date }[]> {
+  const rows = await prisma.story.findMany({
+    where: { sourceCount: { gte: 2 } },
+    select: { id: true, lastActivityAt: true },
+    orderBy: { lastActivityAt: 'desc' },
+    take: limit,
+  });
+  return rows.map((r) => ({ id: r.id, updatedAt: r.lastActivityAt }));
+}
+
 /** Every day with at least one multi-source story: counts and its widest story, newest day first. */
 export const getArchiveDays = cache(async (): Promise<ArchiveDay[]> => {
   const rows = await prisma.$queryRaw<

@@ -32,6 +32,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: pipeline/uv.lock
       - name: Model cache (bge-m3, ~2.3 GB)
+        id: model-cache
         uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/.hf
@@ -40,6 +41,8 @@ jobs:
       - name: Run
         run: uv run --no-sync zaviot-pipeline run --trigger "${{ github.event_name }}"
         env:
+          # cached model: no Hub round trips (~40 HEAD requests, and a Hub outage can't fail the run)
+          HF_HUB_OFFLINE: ${{ steps.model-cache.outputs.cache-hit == 'true' && '1' || '0' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           REVALIDATE_URL: ${{ vars.REVALIDATE_URL }}
