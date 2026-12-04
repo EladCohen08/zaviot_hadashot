@@ -347,3 +347,16 @@ def test_timeouts_are_retried_not_cached_as_failed(
     assert calls == [3, 3]  # the timed-out pages were read again
     assert counts == {"pages_read": 3, "pages_unread": 0}
     assert cache.known(e.url for e in day_entries) == {e.url for e in day_entries}
+
+
+def test_a_failing_probe_for_a_newer_file_is_not_an_error() -> None:
+    from zaviot_pipeline.backfill.archives import SitemapError
+
+    def get(url: str, user_agent: str | None = None) -> bytes | None:
+        if url == "f/2":
+            raise SitemapError("503 x3")  # i24news: a file that doesn't exist yet answers 503
+        return _file("2026-10-06") if url == "f/1" else None
+
+    es = archive_entries(Archive("i24news", "k.co.il", "f/{n}", newest=1), get, dt.date(2026, 10, 5),
+                         dt.date(2026, 10, 7))  # fmt: skip
+    assert [e.day for e in es] == [dt.date(2026, 10, 6)]
