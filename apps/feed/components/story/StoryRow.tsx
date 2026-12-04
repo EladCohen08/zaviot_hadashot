@@ -39,7 +39,7 @@ export function StoryRow({ story, day }: { story: StoryListItem; day: string | n
   const topic = topicLabel(story.topic);
   const contrast = story.contrast.slice(0, 2);
   return (
-    <article className="row">
+    <article className="row" data-story={story.id} data-at={story.firstAt ?? story.updatedAt}>
       <div className="time num">
         <RowTime at={story.firstAt ?? story.updatedAt} day={day} />
       </div>

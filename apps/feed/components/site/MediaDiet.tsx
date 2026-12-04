@@ -16,7 +16,7 @@ interface Diet {
   clicks: { lean: Lean | null; at: number }[];
 }
 
-function load(): Diet {
+export function load(): Diet {
   try {
     const raw = localStorage.getItem(KEY);
     const d = raw ? (JSON.parse(raw) as Diet) : null;
