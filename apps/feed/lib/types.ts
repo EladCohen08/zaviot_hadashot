@@ -70,7 +70,6 @@ export interface StoryListItem {
   lede: string | null;
   /** The side that alone covered it, when the story is a blindspot. */
   blindspot: Side | null;
-  imageUrl: string | null;
 }
 
 export interface SummaryBullet {

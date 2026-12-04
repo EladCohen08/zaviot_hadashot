@@ -688,15 +688,6 @@ mark.r {
   text-decoration-thickness: 1px;
   text-underline-offset: 5px;
 }
-.row .thumb {
-  float: inline-end;
-  width: 112px;
-  height: 74px;
-  object-fit: cover;
-  border-radius: 4px;
-  margin-inline-start: 14px;
-  background: var(--paper-2);
-}
 .side > section {
   margin-bottom: 36px;
 }
@@ -1561,10 +1552,6 @@ mark.r {
     width: 72px;
     flex: none;
   }
-  .row .thumb {
-    width: 88px;
-    height: 60px;
-  }
   .side {
     margin-top: 18px;
   }
@@ -1853,6 +1840,48 @@ a.cal-d:hover {
 .caught-up .muted {
   margin-top: 4px;
   font-size: 14.5px;
+}
+
+/* Outlet marks: typographic roundels instead of outlet logos or photos. */
+.marks {
+  display: inline-flex;
+  direction: rtl;
+}
+.mk {
+  font-style: normal;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 10.5px;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--paper);
+  color: var(--ink-2);
+  border: 1.5px solid var(--center);
+  box-shadow: 0 0 0 2px var(--paper);
+  letter-spacing: -0.02em;
+}
+.mk + .mk {
+  margin-inline-start: -5px;
+}
+.mk.l {
+  border-color: var(--left);
+}
+.mk.r {
+  border-color: var(--right);
+}
+.mk.n {
+  border-color: var(--hair-2);
+}
+.mk.more {
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 10px;
+  border-color: var(--hair-2);
+  color: var(--muted);
 }
 
 /* ---------- Outlet page ---------- */
