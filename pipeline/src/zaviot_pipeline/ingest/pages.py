@@ -1,4 +1,4 @@
-"""One GET per new article page -> lead (~1000 chars), og:image, canonical URL, paywall flag.
+"""One GET per new article page -> lead (~1000 chars), og:image, paywall flag, og:title, publish time.
 
 The lead is what story grouping and summaries can read beyond the headline: the page's standfirst
 (og:description / JSON-LD description) followed by the start of the body (trafilatura, fast mode: best F1 of
@@ -12,9 +12,10 @@ import asyncio
 import datetime as dt
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import trafilatura
@@ -38,6 +39,11 @@ _ELLIPSIS = re.compile(r"\s*(…|\.\.\.)$")
 _SENTENCE_END = re.compile(r"[.!?…:](?=\s)")
 BOT_WALL = "bot wall"
 _BLOCK_AFTER = 3  # bot walls / 403s from one host in one run before the host is skipped
+ISRAEL = ZoneInfo("Asia/Jerusalem")
+_META = re.compile(r"<meta\b[^>]*>", re.I)
+_ATTR = re.compile(r"""([\w:-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
+_LD_PUBLISHED = re.compile(r'"datePublished"\s*:\s*"([^"]{10,40})"')
+_HEAD_MAX = 300_000  # meta tags live in <head>; never regex a whole 3 MB page
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +64,8 @@ class PageInfo:
     image_url: str | None = None
     paywalled: bool | None = None
     error: str | None = None
+    title: str | None = None  # og:title (the backfill has no feed title)
+    published_at: dt.datetime | None = None  # article:published_time, else JSON-LD datePublished (UTC)
 
 
 def _paywalled(html: str) -> bool | None:
@@ -121,6 +129,39 @@ def make_lead(
     return _cut(lead, LEAD_MAX) or None
 
 
+def parse_published(raw: str | None) -> dt.datetime | None:
+    """ISO 8601 publish time -> UTC. A time without a zone is Israel time (DST-aware); a bare date is None
+    (the day alone can't place an article in a 72 h window)."""
+    if not raw:
+        return None
+    s = raw.strip().replace("Z", "+00:00")
+    if len(s) <= 10:
+        return None
+    try:
+        t = dt.datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=ISRAEL)
+    return t.astimezone(dt.UTC)
+
+
+def page_meta(html: str) -> tuple[str | None, dt.datetime | None]:
+    """(og:title, publish time) from the page head."""
+    head = html[:_HEAD_MAX]
+    metas: dict[str, str] = {}
+    for tag in _META.findall(head):
+        attrs = {k.lower(): v.strip("\"'") for k, v in _ATTR.findall(tag[5:])}
+        key = (attrs.get("property") or attrs.get("name") or attrs.get("itemprop") or "").lower()
+        if key and "content" in attrs:
+            metas.setdefault(key, attrs["content"])
+    title = clean_text(metas.get("og:title")) or None
+    published = parse_published(metas.get("article:published_time") or metas.get("datepublished"))
+    if published is None and (m := _LD_PUBLISHED.search(head)):
+        published = parse_published(m.group(1))
+    return title, published
+
+
 def extract_page(html: str, url: str, title: str) -> PageInfo:
     """Article HTML -> PageInfo. Never raises."""
     try:
@@ -142,16 +183,25 @@ def extract_page(html: str, url: str, title: str) -> PageInfo:
         return PageInfo(False, error="not an article page")
     image = getattr(doc, "image", None) if doc is not None else None
     image_url = canonical_url(image) if image and not _PLACEHOLDER_IMG.search(image) else None
+    og_title, published = page_meta(html)
+    page_title = og_title or clean_text(getattr(doc, "title", None)) or None
     return PageInfo(
         True,
-        lead=make_lead(title, standfirst, body, getattr(doc, "title", None)),
+        lead=make_lead(title or page_title or "", standfirst, body, page_title),
         image_url=image_url,
         paywalled=_paywalled(html),
+        title=page_title,
+        published_at=published,
     )
 
 
-async def _get(client: httpx.AsyncClient, url: str) -> tuple[int | None, str | None]:
-    async with client.stream("GET", url, headers={"Accept": "text/html,application/xhtml+xml"}) as r:
+async def _get(
+    client: httpx.AsyncClient, url: str, user_agent: str | None = None
+) -> tuple[int | None, str | None]:
+    headers = {"Accept": "text/html,application/xhtml+xml"}
+    if user_agent:
+        headers["User-Agent"] = user_agent
+    async with client.stream("GET", url, headers=headers) as r:
         if r.status_code != 200:
             return r.status_code, None
         buf = bytearray()
@@ -169,9 +219,14 @@ async def fetch_pages(
     concurrency: int = 8,
     per_host: int = 2,
     budget_s: float = 120.0,
+    host_interval_s: float = 0.0,
+    user_agents: Mapping[str, str] | None = None,
 ) -> dict[str, PageInfo]:
-    """article_id -> PageInfo for the pages reached within the budget (the rest wait for the next run)."""
+    """article_id -> PageInfo for the pages reached within the budget (the rest wait for the next run).
+    `host_interval_s`: at least this long between two requests to one host (the backfill: 1 req/s).
+    `user_agents`: domain -> User-Agent for outlets that answer an honest bot name but not the default."""
     loop = asyncio.get_running_loop()
+    next_at: dict[str, float] = {}
     deadline = loop.time() + budget_s
     sem = asyncio.Semaphore(concurrency)
     hosts: dict[str, asyncio.Semaphore] = {}
@@ -189,10 +244,15 @@ async def fetch_pages(
                 # a page starts only with its whole timeout left: one cut short by the budget is not tried
                 if deadline - loop.time() < timeout_s * 2 or blocked.get(host, 0) >= _BLOCK_AFTER:
                     return  # not attempted: picked up by a later run
+                if host_interval_s:
+                    wait = next_at.get(host, 0.0) - loop.time()
+                    next_at[host] = max(next_at.get(host, 0.0), loop.time()) + host_interval_s
+                    if wait > 0:
+                        await asyncio.sleep(wait)
                 status: int | None = None
                 try:
                     async with asyncio.timeout(timeout_s * 2):
-                        status, html = await _get(client, t.url)
+                        status, html = await _get(client, t.url, (user_agents or {}).get(host))
                     if html is None:
                         info = PageInfo(False, error=f"HTTP {status}")
                     else:
