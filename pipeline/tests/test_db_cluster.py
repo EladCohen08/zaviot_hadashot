@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime as dt
 
 import numpy as np
-from pgvector import HalfVector
 
 from tests.fakes import FakeEmbedder
 from tests.test_stages import cos_model
@@ -16,6 +15,7 @@ from zaviot_pipeline.ingest.prepare import SourceRow
 from zaviot_pipeline.repository import Membership
 from zaviot_pipeline.stages.cluster import run_cluster
 from zaviot_pipeline.stages.embed import run_embed
+from zaviot_pipeline.stages.prune import run_prune
 
 NOW = dt.datetime.now(dt.UTC)
 S = Settings(window_hours=72)
@@ -65,7 +65,7 @@ def test_embed_cluster_round_trip(repo: PostgresRepository) -> None:
     assert rows[a1] == rows[a2] != rows[a3]
     story = repo.conn.execute(
         """SELECT title, topic::text, article_count, source_count, count_unrated, summary_stale,
-                  first_source_id, last_activity_at, centroid
+                  first_source_id, last_activity_at
            FROM story WHERE id = %s""",
         [rows[a1]],
     ).fetchone()
@@ -74,10 +74,6 @@ def test_embed_cluster_round_trip(repo: PostgresRepository) -> None:
     last = story[7]
     assert isinstance(last, dt.datetime)
     assert abs((last - (NOW - dt.timedelta(minutes=59))).total_seconds()) < 1
-    expected = emb.embed(["iran: missiles", "iran: sirens"]).astype(np.float64).mean(0)
-    centroid = story[8]
-    assert isinstance(centroid, HalfVector)
-    np.testing.assert_allclose(centroid.to_numpy(), expected, atol=2e-3)
     single = repo.conn.execute("SELECT summary_stale FROM story WHERE id = %s", [rows[a3]]).fetchone()
     assert single == (False,)
 
@@ -149,8 +145,55 @@ def test_late_article_outside_the_window_is_still_grouped(repo: PostgresReposito
     assert run_cluster(repo, S, now=NOW, model=M)["clustered"] == 1
 
 
-def test_embed_order_recent_oldest_first_then_backlog(repo: PostgresRepository) -> None:
+def test_embed_oldest_first_and_never_a_settled_row(repo: PostgresRepository) -> None:
     seed_sources(repo)
     ids = store(repo, ("a: 1", "ynet", 0), ("a: 2", "ynet", 1), ("a: 3", "ynet", 2))
-    repo.conn.execute("UPDATE article SET ingested_at = now() - interval '30 days' WHERE id = %s", [ids[0]])
-    assert [aid for aid, _ in repo.articles_to_embed(10)] == [ids[1], ids[2], ids[0]]
+    repo.conn.execute(
+        "UPDATE article SET ingested_at = now() - interval '30 days',"
+        " published_at = now() - interval '30 days' WHERE id = %s",
+        [ids[0]],
+    )
+    since, ingested = NOW - dt.timedelta(hours=72), NOW - dt.timedelta(hours=48)
+    assert [aid for aid, _ in repo.articles_to_embed(since, ingested, 10)] == [ids[1], ids[2]]
+
+
+def test_prune_slims_settled_rows_and_drops_unshown_ones(repo: PostgresRepository) -> None:
+    seed_sources(repo)
+    a1, a2, a3, a4 = store(
+        repo,
+        ("iran: missiles", "ynet", 0),
+        ("iran: sirens", "walla", 1),
+        ("budget: vote", "ynet", 2),
+        ("fresh: news", "maariv", 3),
+    )
+    run_embed(repo, FakeEmbedder(dim=1024), S)
+    run_cluster(repo, S, now=NOW, model=M)
+    repo.conn.execute("UPDATE article SET lead = 'x', description = 'y'")
+    old = "now() - interval '6 days'"
+    repo.conn.execute(
+        f"UPDATE article SET published_at = {old}, ingested_at = {old} WHERE id = ANY(%s)", [[a1, a2, a3]]
+    )
+    repo.conn.execute(f"UPDATE story SET last_activity_at = {old} WHERE id IN (SELECT story_id FROM article)")
+    repo.conn.execute(
+        "UPDATE story SET last_activity_at = now() WHERE id = (SELECT story_id FROM article WHERE id = %s)",
+        [a4],
+    )
+
+    c = run_prune(repo, S, now=NOW)
+
+    assert (c["pruned_unshown"], c["pruned_stories"], c["pruned_slimmed"]) == (1, 1, 2)
+    rows = {
+        str(r[0]): r[1:]
+        for r in repo.conn.execute("SELECT id, embedding IS NULL, lead, description, story_id FROM article")
+    }
+    assert set(rows) == {a1, a2, a4}  # the one-outlet budget story is gone
+    assert rows[a1][:3] == (True, None, None)
+    assert rows[a1][3] is not None
+    assert rows[a4][:3] == (False, "x", "y")  # not settled: untouched
+    n_stories = repo.conn.execute("SELECT count(*) FROM story").fetchone()
+    assert n_stories == (2,)
+
+    # archive: everything older than archive_days goes, stories included
+    c = run_prune(repo, Settings(window_hours=72, archive_days=5), now=NOW)
+    assert c["pruned_archive"] == 2
+    assert repo.conn.execute("SELECT count(*) FROM story").fetchone() == (1,)

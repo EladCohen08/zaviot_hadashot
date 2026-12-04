@@ -1,9 +1,10 @@
-"""Stage 2: embed every article that has no vector yet (time order, capped per run; one transaction).
+"""Stage 2: embed every article grouping can reach that has no vector yet (time order, capped per run).
 
 A model error raises and aborts the run: rows keep `embedding IS NULL` and the next run retries them."""
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import time
 
@@ -14,8 +15,15 @@ from zaviot_pipeline.repository import Repository
 log = logging.getLogger(__name__)
 
 
-def run_embed(repo: Repository, embedder: Embedder, settings: Settings) -> dict[str, int]:
-    todo = repo.articles_to_embed(settings.embed_cap_per_run)
+def run_embed(
+    repo: Repository, embedder: Embedder, settings: Settings, *, now: dt.datetime | None = None
+) -> dict[str, int]:
+    now = now or dt.datetime.now(dt.UTC)
+    todo = repo.articles_to_embed(
+        now - dt.timedelta(hours=settings.window_hours),
+        now - dt.timedelta(hours=settings.late_hours),
+        settings.embed_cap_per_run,
+    )
     if not todo:
         return {"embedded": 0}
     t0 = time.perf_counter()

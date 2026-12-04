@@ -24,10 +24,6 @@ from zaviot_pipeline.repository import ClusterArticle, Membership, Repository, S
 
 log = logging.getLogger(__name__)
 
-# An article embedded late (an outage, a backfill) whose time is already outside the window is still
-# grouped if it was ingested this recently; older ones (the v1 backlog) are left alone.
-UNASSIGNED_LOOKBACK = dt.timedelta(days=7)
-
 
 @cache
 def shipped_model() -> PairModel:
@@ -39,11 +35,20 @@ def _hours(t: dt.datetime) -> float:
 
 
 def run_cluster(
-    repo: Repository, settings: Settings, *, now: dt.datetime | None = None, model: PairModel | None = None
+    repo: Repository,
+    settings: Settings,
+    *,
+    now: dt.datetime | None = None,
+    model: PairModel | None = None,
+    replay: bool = False,
 ) -> dict[str, int]:
+    """`replay`: group as a run at `now` would have (a backfill of the past): later articles are left out."""
     now = now or dt.datetime.now(dt.UTC)
     window = dt.timedelta(hours=settings.window_hours)
-    arts = repo.articles_to_group(now - window, now - UNASSIGNED_LOOKBACK, settings.cluster_cap_per_run)
+    late = dt.timedelta(hours=settings.late_hours)
+    arts = repo.articles_to_group(
+        now - window, now - late, settings.cluster_cap_per_run, until=now if replay else None
+    )
     if not any(a.story_id is None for a in arts):
         return {"clustered": 0, "stories_new": 0, "stories_grown": 0, "moved": 0, "window": len(arts)}
 
@@ -70,7 +75,6 @@ def run_cluster(
                 created=carried[k] is None,
                 title=ms[0].title,  # used for new stories only; a summary replaces it
                 topic=topics.most_common(1)[0][0] if topics else None,
-                centroid=np.mean([m.vector for m in ms], axis=0, dtype=np.float64),
                 last_activity_at=max(m.at for m in ms),
             )
         )
