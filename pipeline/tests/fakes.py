@@ -12,13 +12,13 @@ from typing import Any
 import numpy as np
 
 from zaviot_pipeline.embedder import EmbeddingError, Vectors, check_vectors
-from zaviot_pipeline.ingest.models import Feed, FetchResult, Item
+from zaviot_pipeline.ingest.models import Feed, FetchResult, Item, Topic
 from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
 from zaviot_pipeline.ingest.prepare import SourceRow, new_id
 from zaviot_pipeline.ingest.syndication import LeadRow
 from zaviot_pipeline.ingest.urls import is_google_news
 from zaviot_pipeline.repository import ClusterArticle, Membership, StoredArticles, StoryWrite
-from zaviot_pipeline.summarizer import StoryInput, SummaryArticle, SummaryError
+from zaviot_pipeline.summarizer import TOPIC_KEY, StoryInput, SummaryArticle, SummaryError
 from zaviot_pipeline.text import embedding_text, title_key
 
 
@@ -329,7 +329,13 @@ class FakeRepository:
     def save_summaries(self, summaries: dict[str, dict[str, Any]]) -> None:
         for sid, summary in summaries.items():
             s = self.stories[sid]
-            s.update(summary=summary, title=summary["title"], summary_stale=False)
+            s.update(
+                summary={k: v for k, v in summary.items() if k != TOPIC_KEY},
+                title=summary["title"],
+                summary_stale=False,
+            )
+            if summary.get(TOPIC_KEY):
+                s["topic"] = Topic(summary[TOPIC_KEY])
             s["summary_article_count"] = s["article_count"]
 
     # --- runs
@@ -370,4 +376,5 @@ class FakeSummarizer:
             "bullets": [{"text": "fact", "article_ids": [a.id for a in story.articles]}],
             "framing": [],
             "model": self.model,
+            TOPIC_KEY: "SECURITY",
         }

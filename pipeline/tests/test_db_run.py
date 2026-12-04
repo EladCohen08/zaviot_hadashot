@@ -29,14 +29,16 @@ def test_summaries_written_and_stale_cleared(repo: PostgresRepository) -> None:
         "summaries_pending": 0,
     }
     row = repo.conn.execute(
-        "SELECT title, summary, summary_stale, summary_article_count, summary_updated_at IS NOT NULL "
-        "FROM story"
+        "SELECT title, summary, summary_stale, summary_article_count, summary_updated_at IS NOT NULL, "
+        "topic::text FROM story"
     ).fetchone()
     assert row is not None
-    title, summary, stale, n, stamped = row
+    title, summary, stale, n, stamped, topic = row
     assert title == "neutral: iran: missiles"
     assert isinstance(summary, dict)
     assert summary["version"] == 1
+    assert "_topic" not in summary  # the web's summary shape has no topic: it lands on story.topic
+    assert topic == "SECURITY"
     assert (stale, n, stamped) == (False, 3, True)
     assert repo.stories_to_summarize(NOW - dt.timedelta(hours=72), 10) == []
 

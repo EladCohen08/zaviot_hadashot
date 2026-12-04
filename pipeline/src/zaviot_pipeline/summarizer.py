@@ -29,6 +29,9 @@ LEAN_TO_SIDE: dict[str, Side] = {
 }
 SIDE_HE = {"LEFT": "שמאל", "CENTER": "מרכז", "RIGHT": "ימין"}
 MAX_ARTICLES = 25
+# The model's topic rides in the summary dict to the repository, which stores it as story.topic and drops it
+# from the summary JSON (the web's StorySummaryV1 shape has no topic).
+TOPIC_KEY = "_topic"
 LEDE_CHARS = 280
 
 
@@ -67,8 +70,14 @@ class _Angle(BaseModel):
     angle: str = Field(description="במה המסגור של כלי התקשורת בצד הזה שונה, משפט אחד")
 
 
+TopicName = Literal[
+    "SECURITY", "POLITICS", "ECONOMY", "TECH", "SPORTS", "HEALTH", "SOCIETY", "WORLD", "CRIME_LAW", "GENERAL"
+]
+
+
 class ModelSummary(BaseModel):
     title: str = Field(description="כותרת ניטרלית ועניינית, עד 12 מילים")
+    topic: TopicName | None = Field(default=None, description="הנושא העיקרי של הסיפור")
     bullets: list[_Bullet] = Field(description="2 עד 4 עובדות")
     framing: list[_Angle] = Field(description="רק לצדדים שמופיעים ברשימה ורק אם יש הבדל מסגור אמיתי")
 
@@ -81,7 +90,10 @@ PROMPT = """אתה עורך חדשות ניטרלי באתר שמשווה בין
 כתוב:
 1. title: כותרת ניטרלית ועניינית לסיפור.
 2. bullets: 2 עד 4 עובדות קצרות. לכל עובדה ציין ב-refs את מזהי הכתבות שמבססות אותה.
-3. framing: לכל צד ({sides}) שבו יש הבדל מסגור אמיתי לעומת האחרים, משפט אחד שמתאר את המסגור.
+3. topic: הנושא העיקרי, אחד מ: SECURITY (ביטחון וצבא), POLITICS (פוליטיקה וממשל), ECONOMY (כלכלה),
+   TECH (טכנולוגיה ומדע), SPORTS (ספורט), HEALTH (בריאות), SOCIETY (חברה, חינוך, דת, תרבות),
+   WORLD (חדשות חוץ), CRIME_LAW (פלילים ומשפט), GENERAL (אחר).
+4. framing: לכל צד ({sides}) שבו יש הבדל מסגור אמיתי לעומת האחרים, משפט אחד שמתאר את המסגור.
    אם אין הבדל, רשימה ריקה.
 
 חוקים: רק עובדות שמופיעות בטקסט; אל תמציא מספרים, שמות או ציטוטים. ניסוח ניטרלי, בלי שמות תואר טעונים.
@@ -132,7 +144,14 @@ def to_summary_json(parsed: ModelSummary, refs: dict[str, SummaryArticle], model
         angle = normalize_gershayim(clean_text(f.angle))
         if f.side in by_side and angle and all(x["side"] != f.side for x in framing):
             framing.append({"side": f.side, "source_ids": by_side[f.side], "angle": angle})
-    return {"version": 1, "title": title, "bullets": bullets, "framing": framing, "model": model}
+    return {
+        "version": 1,
+        "title": title,
+        "bullets": bullets,
+        "framing": framing,
+        "model": model,
+        TOPIC_KEY: parsed.topic,
+    }
 
 
 class Summarizer(Protocol):
