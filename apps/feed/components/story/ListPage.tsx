@@ -12,6 +12,7 @@ export function ListPage({
   active,
   empty,
   aside,
+  hero,
 }: {
   kicker?: React.ReactNode;
   title: string;
@@ -20,6 +21,8 @@ export function ListPage({
   active?: TopicSlug | 'all' | null;
   empty: React.ReactNode;
   aside?: React.ReactNode;
+  /** Shown above the list, under the header. */
+  hero?: React.ReactNode;
 }) {
   const day = stories[0]?.updatedAt ?? null;
   return (
@@ -31,6 +34,7 @@ export function ListPage({
       </header>
       <div className={aside ? 'two' : undefined}>
         <div>
+          {hero}
           {active !== null && active !== undefined ? (
             <nav className="cats" aria-label="נושאים">
               <Link href="/" aria-current={active === 'all' ? 'page' : undefined}>
@@ -49,9 +53,9 @@ export function ListPage({
           ) : null}
           {stories.length > 0 ? (
             <StoryList stories={stories} day={day} />
-          ) : (
+          ) : empty ? (
             <div className="empty">{empty}</div>
-          )}
+          ) : null}
         </div>
         {aside ? <aside className="side">{aside}</aside> : null}
       </div>
