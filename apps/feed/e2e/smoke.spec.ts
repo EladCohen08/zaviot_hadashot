@@ -119,3 +119,11 @@ test('share cards render as PNG (story and daily blindspot)', async ({ request }
     expect(res.headers()['content-type']).toContain('image/png');
   }
 });
+
+test('a story page leads on: the day edition and more stories', async ({ page }) => {
+  await page.goto('/story/e2e-lead');
+  const day = page.locator('.next-links a[href^="/archive/"]');
+  await expect(day).toBeVisible();
+  await day.click();
+  await expect(page).toHaveURL(/\/archive\/\d{4}-\d{2}-\d{2}$/);
+});

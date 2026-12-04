@@ -2046,3 +2046,9 @@ a.outlet-link:hover {
     gap: 8px;
   }
 }
+.next-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
