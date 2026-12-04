@@ -1882,6 +1882,8 @@ a.cal-d:hover {
   font-size: 10px;
   border-color: var(--hair-2);
   color: var(--muted);
+}
+
 /* ---------- Outlet page ---------- */
 .outlet-head {
   padding: 14px 0 22px;
