@@ -188,6 +188,11 @@ class FakeStore:
             if (a := self.repo.articles.get(i)) is not None:
                 a["ingested_at"] = a["published_at"]
 
+    def touch(self, ids: Sequence[str]) -> None:
+        for i in ids:
+            if (a := self.repo.articles.get(i)) is not None:
+                a["ingested_at"] = self.repo.now
+
     def size_bytes(self) -> int:
         return self.size
 
@@ -312,3 +317,33 @@ def test_a_stray_old_entry_or_an_empty_newest_file_does_not_end_the_walk() -> No
     es = archive_entries(Archive("hidabroot", "k.co.il", "f/{n}", newest=3), get, dt.date(2026, 10, 5),
                          dt.date(2026, 11, 30))  # fmt: skip
     assert {e.day for e in es} == {dt.date(2026, 10, 6), dt.date(2026, 11, 10)}
+
+
+def test_a_replayed_day_never_re_embeds_live_rows_the_prune_slimmed(
+    world: tuple[FakeRepository, FakeStore, list[Entry], list[list[str]], PageCache],
+) -> None:
+    repo, _, entries, _, _ = world
+    live = Item("https://www.ynet.co.il/live", "fire: live", None, None, repo.now, ArticleKind.ARTICLE, None,
+                "s-ynet")  # fmt: skip
+    [(aid, _)] = repo.store_articles([live]).inserted  # settled live row: no vector, ingested "now"
+    _backfill(world).day(D1, entries)
+    assert repo.articles[aid]["embedding"] is None
+
+
+def test_timeouts_are_retried_not_cached_as_failed(
+    world: tuple[FakeRepository, FakeStore, list[Entry], list[list[str]], PageCache],
+) -> None:
+    _, store, entries, _, cache = world
+    calls: list[int] = []
+
+    async def flaky(targets: Sequence[PageTarget]) -> dict[str, PageInfo]:
+        calls.append(len(targets))
+        if len(calls) == 1:
+            return {t.article_id: PageInfo(False, error="ReadTimeout") for t in targets}
+        return {t.article_id: PageInfo(False, error="HTTP 404") for t in targets}
+
+    day_entries = entries_for_day(entries, D1)
+    counts = bf_run.read_pages(day_entries, cache, store, flaky)
+    assert calls == [3, 3]  # the timed-out pages were read again
+    assert counts == {"pages_read": 3, "pages_unread": 0}
+    assert cache.known(e.url for e in day_entries) == {e.url for e in day_entries}

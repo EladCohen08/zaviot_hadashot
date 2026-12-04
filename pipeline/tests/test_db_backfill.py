@@ -61,6 +61,9 @@ def test_store_queries(repo: PostgresRepository) -> None:
     row = repo.conn.execute("SELECT ingested_at, published_at FROM article WHERE id = %s", [aid]).fetchone()
     assert row is not None
     assert row[0] == row[1] == T0
+    store.touch([aid])
+    row = repo.conn.execute("SELECT ingested_at > published_at FROM article WHERE id = %s", [aid]).fetchone()
+    assert row == (True,)
     assert store.size_bytes() > 1_000_000
 
 

@@ -38,6 +38,11 @@ MODIFIED_SLACK_DAYS = 7  # an article whose lastmod is an edit is looked for up 
 _MAX_BYTES = 64 * 1024 * 1024
 _BARE_AMP = re.compile(rb"&(?!(?:amp|lt|gt|apos|quot);|#\d+;|#x[0-9a-fA-F]+;)")
 _URL_DATE = re.compile(r"/(20\d\d-\d\d-\d\d)/")
+_RELATIVE = re.compile(r"/by_period/")
+
+
+class SitemapError(RuntimeError):
+    """A sitemap file kept failing (not missing, not blocked)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,12 +221,12 @@ class SitemapGetter:
         self._client.close()
 
     def __call__(self, url: str, user_agent: str | None = None) -> bytes | None:
-        path = self.cache_dir / (hashlib.sha1(url.encode()).hexdigest() + ".xml")
-        missing = path.with_suffix(".404")
+        key = url
+        if _RELATIVE.search(url):  # "the last 7 days": another file tomorrow
+            key += "@" + dt.date.today().isoformat()
+        path = self.cache_dir / (hashlib.sha1(key.encode()).hexdigest() + ".xml")
         if path.exists():
             return path.read_bytes()
-        if missing.exists():
-            return None
         host = urlsplit(url).hostname or ""
         for attempt in range(3):
             wait = self._last.get(host, 0.0) + 1.0 - time.monotonic()
@@ -232,7 +237,6 @@ class SitemapGetter:
                 headers = {"User-Agent": user_agent} if user_agent else None
                 with self._client.stream("GET", url, headers=headers) as r:
                     if r.status_code in (400, 404, 410):
-                        missing.touch()
                         return None
                     if r.status_code in (401, 403):
                         log.warning("sitemap %s: HTTP %d (blocked); skipped", url, r.status_code)
@@ -256,8 +260,8 @@ class SitemapGetter:
             tmp.write_bytes(data)
             tmp.replace(path)
             return data
-        log.warning("sitemap %s: giving up", url)
-        return None
+        # not "missing": a walk would stop here and the days behind it would be done without these files
+        raise SitemapError(f"sitemap {url}: failed 3 times; rerun later")
 
 
 def _months(first: dt.date, last: dt.date) -> Iterator[dt.date]:
@@ -301,7 +305,10 @@ def archive_entries(archive: Archive, get: Getter, first: dt.date, last: dt.date
         while get(t.format(n=n + 1), user_agent=archive.user_agent) is not None and n < archive.newest + 5:
             n += 1
     out: list[Entry] = []
-    for _ in range(archive.max_files):
+    for k in range(archive.max_files + 1):
+        if k == archive.max_files:
+            log.error("archive %s: stopped after %d files before reaching %s", t, k, first)
+            break
         if n < 1:
             break
         es = one(t.format(n=n))

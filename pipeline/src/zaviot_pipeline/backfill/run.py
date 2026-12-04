@@ -34,12 +34,11 @@ from zaviot_pipeline.backfill.pg import BackfillStore
 from zaviot_pipeline.config import Settings
 from zaviot_pipeline.embedder import Embedder
 from zaviot_pipeline.ingest.models import ArticleKind, Item, Topic
-from zaviot_pipeline.ingest.pages import PageInfo, PageTarget, fetch_pages
+from zaviot_pipeline.ingest.pages import BOT_WALL, PageInfo, PageTarget, fetch_pages
 from zaviot_pipeline.ingest.prepare import SourceDirectory, prepare
 from zaviot_pipeline.ingest.syndication import LeadRow, find_syndicated
 from zaviot_pipeline.repository import Repository
 from zaviot_pipeline.stages.cluster import run_cluster
-from zaviot_pipeline.stages.embed import run_embed
 from zaviot_pipeline.stages.ingest import SYNDICATION_WINDOW
 from zaviot_pipeline.stages.prune import settled_cutoffs
 
@@ -157,7 +156,7 @@ def read_pages(
     entries: Sequence[Entry], cache: PageCache, store: BackfillStore, reader: PageReader
 ) -> dict[str, int]:
     """Read the pages of `entries` not read before and not stored yet; cache what they give. Transient
-    failures (429, 5xx, budget) are tried once more."""
+    failures (429, 5xx, timeouts, connection errors, budget) are not cached and are tried once more."""
     todo = {e.url: e for e in entries}
     for url in cache.known(todo):
         del todo[url]
@@ -173,6 +172,8 @@ def read_pages(
         infos = asyncio.run(reader(targets))
         pages: list[CachedPage] = []
         for url, info in infos.items():
+            if not info.ok and not (info.error or "").startswith(_PERMANENT):
+                continue  # a timeout or a dropped connection: try again
             e = todo.pop(url)
             pages.append(
                 CachedPage(
@@ -192,6 +193,9 @@ def read_pages(
     return {"pages_read": read, "pages_unread": len(todo)}
 
 
+_PERMANENT = ("HTTP ", BOT_WALL, "not an article page", "extract failed")
+
+
 # --- the locked part -------------------------------------------------------------------------------------
 @contextmanager
 def locked(repo: Repository, *, wait_s: float = 3600, poll_s: float = 15) -> Generator[None]:
@@ -207,11 +211,17 @@ def locked(repo: Repository, *, wait_s: float = 3600, poll_s: float = 15) -> Gen
         repo.unlock()
 
 
-def embed_all(repo: Repository, embedder: Embedder, settings: Settings, now: dt.datetime) -> int:
-    n = 0
-    while (k := run_embed(repo, embedder, settings, now=now)["embedded"]) > 0:
-        n += k
-    return n
+def embed_new(
+    repo: Repository, embedder: Embedder, settings: Settings, rows: Sequence[tuple[str, str]]
+) -> int:
+    """Embed the day's new articles only (as the embed stage would: titles, the same model). Not
+    `run_embed`: at a past `now` it would also re-embed every live row whose vector the prune cleared."""
+    for i in range(0, len(rows), settings.embed_cap_per_run):
+        chunk = rows[i : i + settings.embed_cap_per_run]
+        vectors = embedder.embed([title for _, title in chunk])
+        with repo.transaction():
+            repo.save_embeddings([aid for aid, _ in chunk], vectors, settings.embed_model)
+    return len(rows)
 
 
 def settle_and_prune(
@@ -249,6 +259,8 @@ def load_day(
     fresh = [it for n, it in enumerate(fresh) if n not in dup]
     with repo.transaction():
         stored = repo.store_articles(fresh)
+        # recorded before the commit: a crash after it must not leave rows the backfill never settles
+        cache.add_stored([(aid, it.published_at or end) for aid, it in stored.inserted])
         leads = [
             LeadRow(aid, it.source_id or "", lead, it.published_at or end)
             for aid, it in stored.inserted
@@ -263,8 +275,7 @@ def load_day(
             }
         )
         repo.mark_syndicated(copies)
-    cache.add_stored([(aid, it.published_at or end) for aid, it in stored.inserted])
-    embedded = embed_all(repo, embedder, settings, end)
+    embedded = embed_new(repo, embedder, settings, [(aid, it.title) for aid, it in stored.inserted])
     grouped = run_cluster(repo, settings, now=end, replay=True)
     pruned = settle_and_prune(repo, store, cache, settings, end)
     return {
@@ -296,6 +307,13 @@ class Backfill:
     lock_poll_s: float = 15
     log_day: Callable[[dt.date, dict[str, int]], None] = field(default=lambda d, c: None)
 
+    def _hold(self, store: BackfillStore) -> int:
+        """Keep the backfill's unsettled rows out of the live prune (it settles rows ingested > 48 h ago):
+        a run that takes long, or resumes days after a stop, would otherwise lose their vectors."""
+        ids = self.cache.unsettled()
+        store.touch(ids)
+        return len(ids)
+
     def day(self, day: dt.date, entries: Sequence[Entry]) -> dict[str, int]:
         t0 = time.perf_counter()
         with self.connect() as (repo, store):
@@ -303,6 +321,7 @@ class Backfill:
         t1 = time.perf_counter()
         with self.connect() as (repo, store), locked(repo, wait_s=self.lock_wait_s, poll_s=self.lock_poll_s):
             t2 = time.perf_counter()
+            self._hold(store)
             counts = {**pages, **load_day(day, repo, store, self.cache, self.embedder, self.settings)}
             counts["db_bytes"] = store.size_bytes()
         counts |= {
@@ -312,7 +331,17 @@ class Backfill:
         }
         return counts
 
-    def run(self, first: dt.date, last: dt.date, entries: Sequence[Entry], now: dt.datetime) -> None:
+    def run(
+        self,
+        first: dt.date,
+        last: dt.date,
+        entries: Sequence[Entry],
+        now: dt.datetime,
+        *,
+        catch_up: bool = True,
+    ) -> None:
+        """`catch_up=False` (a partial run): stop after the last day and keep its rows unsettled, so a later
+        run carries on grouping against them."""
         done = self.cache.done_days()
         day = first
         while day <= last:
@@ -323,10 +352,14 @@ class Backfill:
                 self.cache.mark_done(day, json.dumps(counts))
                 self.log_day(day, counts)
                 log.info("day %s %s", day, counts)
-                if counts["db_bytes"] > self.max_db_bytes:
-                    raise SizeLimitError(f"database is {counts['db_bytes'] / 2**20:.0f} MB after {day}")
+                self._check_size(counts["db_bytes"], day.isoformat())
             day += dt.timedelta(days=1)
-        self.catch_up(day, now)
+        if catch_up:
+            self.catch_up(day, now)
+
+    def _check_size(self, size: int, when: str) -> None:
+        if size > self.max_db_bytes:
+            raise SizeLimitError(f"database is {size / 2**20:.0f} MB after {when}")
 
     def catch_up(self, after: dt.date, now: dt.datetime) -> None:
         """Replay every 24 h from the end of the last day up to now, so the backfill joins the live stories;
@@ -337,9 +370,12 @@ class Backfill:
                 self.connect() as (repo, store),
                 locked(repo, wait_s=self.lock_wait_s, poll_s=self.lock_poll_s),
             ):
+                self._hold(store)
                 grouped = run_cluster(repo, self.settings, now=t, replay=True)
                 pruned = settle_and_prune(repo, store, self.cache, self.settings, t)
-            log.info("replay %s %s %s", t.isoformat(), grouped, pruned)
+                size = store.size_bytes()
+            log.info("replay %s %s %s %d MB", t.isoformat(), grouped, pruned, size // 2**20)
+            self._check_size(size, f"the replay at {t.isoformat()}")
             t += dt.timedelta(days=1)
         with self.connect() as (repo, store), locked(repo, wait_s=self.lock_wait_s, poll_s=self.lock_poll_s):
             ids = self.cache.unsettled()

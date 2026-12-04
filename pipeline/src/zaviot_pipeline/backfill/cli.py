@@ -37,7 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--state-dir", type=Path, default=Path("backfill-state"))
     ap.add_argument("--outlets", help="comma-separated source slugs (default: every archive)")
     ap.add_argument("--max-db-mb", type=int, default=250)
-    ap.add_argument("--no-catch-up", action="store_true", help="skip the replays from the last day to now")
+    ap.add_argument(
+        "--no-catch-up",
+        action="store_true",
+        help="a partial run: stop after the last day, keep its rows for the next run",
+    )
     ap.add_argument("--log-level", default="INFO")
     a = ap.parse_args(argv)
 
@@ -82,10 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         log_day=log_day,
     )
     try:
-        if a.no_catch_up:
-            bf.run(a.first, a.last, entries, now=dt.datetime.combine(a.last, dt.time(), dt.UTC))
-        else:
-            bf.run(a.first, a.last, entries, now=dt.datetime.now(dt.UTC))
+        bf.run(a.first, a.last, entries, now=dt.datetime.now(dt.UTC), catch_up=not a.no_catch_up)
     except SizeLimitError as e:
         log.error("stopped: %s", e)
         return 2

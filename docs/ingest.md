@@ -100,12 +100,17 @@ fills past days from the outlets' own sitemap archives and replays them through 
   `run_cluster(now=end of day, replay=True)` and prune with the cutoffs a run at the end of that day would use.
   The database never holds more than ~4 days of full rows.
 - **Why `ingested_at` stays `now()` for a while**: the live cron's prune settles rows ingested more than 48 h
-  ago. Backfilled rows keep `ingested_at = now()` until the replay has passed them (published before the
-  day's prune cutoff); then `ingested_at := published_at`, so the live runs' embed, dedupe and prune treat
-  them as old news.
+  ago. Backfilled rows keep `ingested_at = now()` (refreshed at each locked step, so a long or resumed run is
+  safe) until the replay has passed them (published before the day's prune cutoff); then
+  `ingested_at := published_at`, so the live runs' embed, dedupe and prune treat them as old news. Side
+  effect while a row is unsettled (~4 replayed days at a time): the live ingest's same-outlet-same-title
+  dedupe (72 h of `ingested_at`) also matches it, so a recurring headline ("מזג האוויר") can be skipped live.
+- **Embeds only the day's new rows**, not `run_embed`: at a past `now` that would re-embed every live row whose
+  vector the prune already cleared.
 - **After the last day** it replays every 24 h up to now, so the backfill joins the live stories.
-- Idempotent and resumable: finished days are recorded in the state file; rerun the same command. It stops
-  (exit 2) once `pg_database_size` passes `--max-db-mb` (default 250; Neon's hard limit is 512).
+- Idempotent and resumable: finished days are recorded in the state file; rerun the same command. A sitemap
+  that keeps failing stops the run (rerun later) rather than leaving days without it. It stops (exit 2) once
+  `pg_database_size` passes `--max-db-mb` (default 250; Neon's hard limit is 512).
 - Backfilled stories get no LLM summary (the summarize stage only reads recently active stories): the site
   shows their first headline.
 

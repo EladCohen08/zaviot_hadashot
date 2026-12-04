@@ -25,6 +25,10 @@ class BackfillStore(Protocol):
         live runs' dedupe, embed and prune treat it as old news."""
         ...
 
+    def touch(self, ids: Sequence[str]) -> None:
+        """ingested_at := now() on rows not settled yet (the live prune leaves them alone)."""
+        ...
+
     def size_bytes(self) -> int: ...
 
 
@@ -64,6 +68,12 @@ class PostgresBackfillStore:
                 """UPDATE article SET ingested_at = published_at
                    WHERE id = ANY(%s::text[]) AND published_at IS NOT NULL AND ingested_at > published_at""",
                 [list(ids)],
+            )
+
+    def touch(self, ids: Sequence[str]) -> None:
+        if ids:
+            self.conn.execute(
+                "UPDATE article SET ingested_at = now() WHERE id = ANY(%s::text[])", [list(ids)]
             )
 
     def size_bytes(self) -> int:
