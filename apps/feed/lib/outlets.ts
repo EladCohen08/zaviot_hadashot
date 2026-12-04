@@ -60,6 +60,40 @@ export function cleanOwner(v: string | null | undefined): string | null {
   return s || null;
 }
 
+/** Owners as seeded (English) -> how a Hebrew reader knows them. Unknown owners show as seeded. */
+const OWNER_HE: Record<string, string> = {
+  'Jerusalem Post Group (Eli Azur)': 'קבוצת ג׳רוזלם פוסט (אלי עזור)',
+  'Jerusalem Post Group (Eli Azur) since 2023': 'קבוצת ג׳רוזלם פוסט (אלי עזור), מאז 2023',
+  'Altice (Patrick Drahi)': 'אלטיס (פטריק דרהי)',
+  'Keshet Media Group': 'קבוצת קשת',
+  'Yoav Yitzhak': 'יואב יצחק',
+  'Haaretz Group (Schocken family)': 'קבוצת הארץ (משפחת שוקן)',
+  'Yedioth Ahronoth Group (Mozes family)': 'קבוצת ידיעות אחרונות (משפחת מוזס)',
+  'Israel Defense Forces (official)': 'צה״ל (אתר רשמי)',
+  'Israel Defense Forces (public)': 'צה״ל (שידור ציבורי)',
+  'Globes Publisher Itonut': 'גלובס מו״ל עיתונות',
+  'Histadrut (General Federation of Labour)': 'ההסתדרות הכללית',
+  'Hidabroot (non-profit)': 'הידברות (עמותה)',
+  'Agudat Yisrael circle': 'חוגי אגודת ישראל',
+  'Independent, reader-funded': 'עצמאי, במימון הקוראים',
+  'The Times of Israel': 'טיימס אוף ישראל',
+  'Adelson family': 'משפחת אדלסון',
+  'Israeli Public Broadcasting Corporation (public)': 'תאגיד השידור הישראלי (ציבורי)',
+  'Mida (non-profit)': 'מידה (עמותה)',
+  'Israel Hayom group (Adelson family)': 'קבוצת ישראל היום (משפחת אדלסון)',
+  Charlton: 'צ׳רלטון',
+  'RGE Group': 'קבוצת RGE',
+  'Yitzhak Mirilashvili': 'יצחק מירילשווילי',
+  'Israel National News (Beit El yeshiva circle)': 'ישראל נשיונל ניוז (חוגי ישיבת בית אל)',
+  'Reshet Media (Len Blavatnik / Access Industries)': 'רשת (לן בלווטניק / אקסס)',
+  '972 – Advancement of Citizen Journalism (non-profit)': '972 – לקידום עיתונות אזרחית (עמותה)',
+};
+
+export function ownerLabel(v: string | null | undefined): string | null {
+  const s = cleanOwner(v);
+  return s ? (OWNER_HE[s] ?? s) : null;
+}
+
 export function slugify(name: string): string {
   const s = name
     .trim()
@@ -87,7 +121,8 @@ export function toOutlet(src: RawSource): Outlet {
     name: src.name.trim(),
     slug: src.slug || slugify(src.name),
     lean: parseLean(src.lean),
-    owner: cleanOwner(src.owner),
+    owner: ownerLabel(src.owner),
     sector: sectorLabel(src.sector),
+    curated: src.curated === true,
   };
 }

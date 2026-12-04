@@ -1,6 +1,6 @@
 import { LEAN_LABEL } from '@/lib/lean';
 import type { Lean, StoryDetail, TimelineArticle } from '@/lib/types';
-import { leanClass, Swatch } from '../ui/Outlet';
+import { leanClass, OutletName, Swatch } from '../ui/Outlet';
 import { When } from '../ui/When';
 
 /** "בקצרה": neutral bullets, each with the outlets it rests on; a calm placeholder until the pipeline writes one. */
@@ -223,7 +223,7 @@ export function OwnersTable({ story }: { story: StoryDetail }) {
             <tr key={o.id}>
               <td>
                 <i className={`sw ${leanClass(o.lean)}`} aria-hidden="true" />
-                {o.name}
+                <OutletName outlet={o} />
                 {o.sector ? <span className="muted small"> · {o.sector}</span> : null}
               </td>
               <td>{o.owner ? <bdi>{o.owner}</bdi> : '—'}</td>

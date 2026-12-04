@@ -100,3 +100,13 @@ test('the archive lists days and opens a day edition', async ({ page }) => {
   const bad = await page.goto('/archive/2026-02-30');
   expect(bad?.status()).toBe(404);
 });
+
+test('an outlet page opens from the sources table', async ({ page }) => {
+  await page.goto('/sources');
+  await page.locator('.table a.outlet-link', { hasText: 'הארץ' }).first().click();
+  await expect(page).toHaveURL(/\/source\/haaretz$/);
+  await expect(page.locator('h1')).toHaveText('הארץ');
+  await expect(page.locator('.stat-grid')).toBeVisible();
+  const bad = await page.goto('/source/not-an-outlet');
+  expect(bad?.status()).toBe(404);
+});
