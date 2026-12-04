@@ -19,7 +19,7 @@ export default async function BlindspotPage() {
         top ? (
           <>
             <DailyBlindspot story={top} />
-            <h2 className="sec-title">עוד נקודות עיוורות</h2>
+            {rest.length > 0 ? <h2 className="sec-title">עוד נקודות עיוורות</h2> : null}
           </>
         ) : null
       }
@@ -37,10 +37,12 @@ export default async function BlindspotPage() {
       }
       stories={top ? rest : stories}
       empty={
-        <>
-          <p className="h-l">אין כרגע נקודות עיוורות</p>
-          <p>אף סיפור מהימים האחרונים לא סוקר כמעט רק בצד אחד של המפה.</p>
-        </>
+        top ? null : (
+          <>
+            <p className="h-l">אין כרגע נקודות עיוורות</p>
+            <p>אף סיפור מהימים האחרונים לא סוקר כמעט רק בצד אחד של המפה.</p>
+          </>
+        )
       }
     />
   );

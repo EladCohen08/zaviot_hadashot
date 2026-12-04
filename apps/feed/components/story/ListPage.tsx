@@ -53,9 +53,9 @@ export function ListPage({
           ) : null}
           {stories.length > 0 ? (
             <StoryList stories={stories} day={day} />
-          ) : (
+          ) : empty ? (
             <div className="empty">{empty}</div>
-          )}
+          ) : null}
         </div>
         {aside ? <aside className="side">{aside}</aside> : null}
       </div>

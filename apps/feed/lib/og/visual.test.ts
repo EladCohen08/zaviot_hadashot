@@ -8,6 +8,7 @@ describe('Hebrew in visual order for the OG renderer', () => {
   it('keeps numbers and Latin intact and on the correct side', () => {
     expect(visualWord('ב-200')).toBe('200-ב');
     expect(visualWord('i24NEWS')).toBe('i24NEWS');
+    expect(visualWord('i24NEWS,')).toBe(',i24NEWS');
     expect(visualWord('ל-3.5%')).toBe('3.5%-ל');
   });
   it('mirrors brackets and keeps trailing punctuation on the left', () => {

@@ -1984,7 +1984,7 @@ a.outlet-link:hover {
   border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--hair));
   border-radius: var(--r);
   padding: 24px 26px 22px;
-  margin: 26px 0 34px;
+  margin: 0 0 34px;
   background: var(--paper-2);
 }
 .daily-blind .kicker {

@@ -20,7 +20,11 @@ const MIRROR: Record<string, string> = {
 
 /** One word (no spaces) in visual left-to-right order. */
 export function visualWord(word: string): string {
-  if (HAS_LTR_ONLY.test(word)) return word;
+  if (HAS_LTR_ONLY.test(word)) {
+    // Punctuation after a Latin word in a Hebrew line belongs to the line: it shows on the word's left.
+    const m = word.match(/^(.*?)([.,:;!?]*)$/);
+    return m ? `${m[2]}${m[1]}` : word;
+  }
   const parts: string[] = [];
   let last = 0;
   for (const m of word.matchAll(LTR_RUN)) {

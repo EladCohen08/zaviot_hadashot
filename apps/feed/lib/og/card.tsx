@@ -113,7 +113,10 @@ function Bar({ coverage }: { coverage: Coverage }) {
       </div>
       <div style={{ display: 'flex', gap: 34, fontFamily: 'Sans', fontSize: 26, color: C.ink2 }}>
         {(['left', 'center', 'right'] as const).map((l) => (
-          <div key={l} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div
+            key={l}
+            style={{ display: 'flex', flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}
+          >
             <div
               style={{ display: 'flex', width: 16, height: 16, borderRadius: 4, background: LEAN_COLOR[l] }}
             />

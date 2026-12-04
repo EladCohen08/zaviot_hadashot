@@ -45,7 +45,8 @@ test('topic, blindspot and search pages list stories', async ({ page }) => {
   await page.goto('/topic/economy');
   await expect(page.locator('.row')).toContainText(['רשות התחרות']);
   await page.goto('/blindspot');
-  await expect(page.locator('.row')).toContainText(['סקר מנדטים']);
+  await expect(page.locator('.daily-blind')).toContainText('סקר מנדטים');
+  await expect(page.locator('.daily-blind a[href^="https://wa.me/"]')).toBeVisible();
   await page.goto('/search?q=' + encodeURIComponent('טהרן'));
   await expect(page.locator('.row').first()).toContainText('טהרן');
 });
@@ -109,4 +110,12 @@ test('an outlet page opens from the sources table', async ({ page }) => {
   await expect(page.locator('.stat-grid')).toBeVisible();
   const bad = await page.goto('/source/not-an-outlet');
   expect(bad?.status()).toBe(404);
+});
+
+test('share cards render as PNG (story and daily blindspot)', async ({ request }) => {
+  for (const path of ['/story/e2e-lead/opengraph-image', '/blindspot/opengraph-image', '/opengraph-image']) {
+    const res = await request.get(path);
+    expect(res.status(), path).toBe(200);
+    expect(res.headers()['content-type']).toContain('image/png');
+  }
 });
