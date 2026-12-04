@@ -8,6 +8,7 @@ const MAIN = [
   { href: '/', label: 'ראשי' },
   { href: '/blindspot', label: 'נקודות עיוורות' },
   ...TOPICS.map((t) => ({ href: `/topic/${t.slug}`, label: t.label })),
+  { href: '/archive', label: 'ארכיון' },
   { href: '/sources', label: 'מקורות' },
 ];
 
@@ -60,9 +61,14 @@ const TABS = [
     ),
   },
   {
-    href: '/sources',
-    label: 'מקורות',
-    icon: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+    href: '/archive',
+    label: 'ארכיון',
+    icon: (
+      <>
+        <rect x="3.5" y="5" width="17" height="15" rx="2" />
+        <path d="M3.5 10h17M8 3v4M16 3v4" />
+      </>
+    ),
   },
 ];
 

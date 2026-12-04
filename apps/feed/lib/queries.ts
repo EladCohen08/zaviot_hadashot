@@ -6,10 +6,12 @@
 
 import { type Prisma, prisma } from '@zaviot/db';
 import { cache } from 'react';
+import { dayRange } from './days';
 import { arrangeFeed, type HomeFeed } from './feed';
 import { isJunkSource, toOutlet } from './outlets';
 import { toPrismaTopic } from './topics';
 import type {
+  ArchiveDay,
   Flash,
   PipelineRunView,
   PipelineStatus,
@@ -85,6 +87,54 @@ export async function getRecentStoryIds(limit = 20): Promise<string[]> {
   });
   return rows.map((r) => r.id);
 }
+
+/** Every day with at least one multi-source story: counts and its widest story, newest day first. */
+export const getArchiveDays = cache(async (): Promise<ArchiveDay[]> => {
+  const rows = await prisma.$queryRaw<
+    {
+      day: string;
+      stories: bigint;
+      blindspots: bigint;
+      top_id: string;
+      top_title: string;
+      top_sources: number;
+    }[]
+  >`
+    with s as (
+      select id, title, source_count, article_count, blindspot,
+             to_char(first_published_at at time zone 'Asia/Jerusalem', 'YYYY-MM-DD') as day
+      from story
+      where source_count >= 2 and first_published_at is not null
+    ),
+    counts as (
+      select day, count(*) as stories, count(blindspot) as blindspots from s group by day
+    ),
+    tops as (
+      select distinct on (day) day, id as top_id, title as top_title, source_count as top_sources
+      from s order by day, source_count desc, article_count desc
+    )
+    select c.day, c.stories, c.blindspots, t.top_id, t.top_title, t.top_sources
+    from counts c join tops t using (day)
+    order by c.day desc`;
+  return rows.map((r) => ({
+    day: r.day,
+    storyCount: Number(r.stories),
+    blindspotCount: Number(r.blindspots),
+    top: { id: r.top_id, title: r.top_title.trim(), sourceCount: r.top_sources },
+  }));
+});
+
+/** One day's edition: the stories first reported that Israel day, widest coverage first. */
+export const getDayStories = cache(async (ymd: string): Promise<StoryListItem[]> => {
+  const { start, end } = dayRange(ymd);
+  const rows = await prisma.story.findMany({
+    where: { sourceCount: { gte: 2 }, firstPublishedAt: { gte: start, lt: end } },
+    select: storySelect,
+    orderBy: [{ sourceCount: 'desc' }, { articleCount: 'desc' }],
+    take: 120,
+  });
+  return rows.map((r) => toStoryListItem(r as RawStory)).filter(isMultiSource);
+});
 
 /** Title search over stories and their articles (trigram GIN indexes back the ILIKE). */
 export const searchStories = cache(async (q: string): Promise<StoryListItem[]> => {

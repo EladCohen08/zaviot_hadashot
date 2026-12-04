@@ -4,7 +4,8 @@ import { BlindspotCard } from '@/components/story/BlindspotCard';
 import { FlashList } from '@/components/story/FlashList';
 import { LeadStory } from '@/components/story/LeadStory';
 import { StoryList } from '@/components/story/StoryRow';
-import { formatDayMonth, formatTime } from '@/lib/format';
+import { addDays } from '@/lib/days';
+import { formatDayMonth, formatTime, israelDay } from '@/lib/format';
 import { getFlashes, getHomeFeed } from '@/lib/queries';
 import { TOPICS } from '@/lib/topics';
 
@@ -50,6 +51,21 @@ export default async function HomePage() {
             ))}
           </nav>
           <StoryList stories={feed.stories} day={day} />
+          <div className="caught-up">
+            <p className="h-s">זה הכל לעכשיו.</p>
+            <p className="muted">
+              הסיפורים מתעדכנים כל רבע שעה. רוצים להשלים פערים?{' '}
+              {day ? (
+                <Link href={`/archive/${addDays(israelDay(day), -1)}`} className="u">
+                  המהדורה של אתמול
+                </Link>
+              ) : null}
+              {day ? ' · ' : null}
+              <Link href="/archive" className="u">
+                כל הארכיון
+              </Link>
+            </p>
+          </div>
         </div>
 
         <aside className="side" aria-label="עוד">

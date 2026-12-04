@@ -90,3 +90,13 @@ test('revalidate accepts a correctly signed call', async ({ request }) => {
   });
   expect(again.status()).toBe(409);
 });
+
+test('the archive lists days and opens a day edition', async ({ page }) => {
+  await page.goto('/archive');
+  await expect(page.locator('.day-row').first()).toBeVisible();
+  await page.locator('.day-row').first().click();
+  await expect(page).toHaveURL(/\/archive\/\d{4}-\d{2}-\d{2}$/);
+  await expect(page.locator('.lead h1')).toBeVisible();
+  const bad = await page.goto('/archive/2026-02-30');
+  expect(bad?.status()).toBe(404);
+});
