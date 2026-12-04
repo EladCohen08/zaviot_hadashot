@@ -94,7 +94,7 @@ fills past days from the outlets' own sitemap archives and replays them through 
   `article:published_time` (else JSON-LD `datePublished`; a time without a zone is Israel time), lead,
   og:image, paywall. The page's own time decides the day. Pages are kept in `<state-dir>/state.sqlite`.
 - **Per Israel day, oldest first**: read the day's pages and embed the new titles (no lock; the model is the
-  slow part), let a due live run go first (none started in 16 min: wait up to 5 min for one to finish), then
+  slow part), write only in the quiet gap between live runs (a live run started under 11 min ago and has finished; else wait up to 20 min for the next one to finish), then
   hold the pipeline's advisory lock only for the writes and the grouping (~1 min; a cron run that finds it
   taken exits LOCKED and the next one is 15 min later): `prepare` (junk, batch dedupe, outlet suffix;
   plus a page-title tail most of an outlet's titles share), skip what the live pipeline already stored

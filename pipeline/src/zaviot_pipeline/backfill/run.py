@@ -200,14 +200,19 @@ _PERMANENT = ("HTTP ", BOT_WALL, "not an article page", "extract failed")
 
 
 # --- the locked part -------------------------------------------------------------------------------------
-LIVE_EVERY = dt.timedelta(minutes=16)  # the live pipeline runs every 15 min
+# Live runs start every 15 min (each dispatches the next) and take the lock a minute or two after starting.
+# The backfill writes (~1-2 min) only in the quiet gap: after a live run finished, before 11 min from its
+# start.
+SAFE_UNTIL = dt.timedelta(minutes=11)
 
 
-def wait_for_live(store: BackfillStore, *, wait_s: float = 300, poll_s: float = 15) -> bool:
-    """When a live run is due (none started in the last 16 min), wait up to `wait_s` for one to start and
-    finish, so the backfill never takes the lock it needs. True when the live pipeline is not behind."""
+def wait_for_live(store: BackfillStore, *, wait_s: float = 1200, poll_s: float = 15) -> bool:
+    """Unless a live run started less than 11 min ago and has finished, wait (up to `wait_s`) for the next
+    one to start and finish, so the backfill's short write never meets a live run's start. False when no
+    run came in time (the lock is then taken anyway: a missed live run costs 15 min, a stuck backfill
+    more)."""
     newest, running = store.last_live_run()
-    if newest is None or (dt.datetime.now(dt.UTC) - newest < LIVE_EVERY and not running):
+    if newest is None or (dt.datetime.now(dt.UTC) - newest < SAFE_UNTIL and not running):
         return True  # no live pipeline here, or it just ran
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
@@ -345,7 +350,7 @@ class Backfill:
     max_db_bytes: int = 250 * 1024 * 1024
     lock_wait_s: float = 3600
     lock_poll_s: float = 15
-    live_wait_s: float = 300
+    live_wait_s: float = 1200
     log_day: Callable[[dt.date, dict[str, int]], None] = field(default=lambda d, c: None)
 
     def _hold(self, store: BackfillStore) -> int:
