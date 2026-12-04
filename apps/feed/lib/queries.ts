@@ -32,7 +32,6 @@ const articleSelect = {
   publishedAt: true,
   topic: true,
   storySimilarity: true,
-  imageUrl: true,
   source: { select: sourceSelect },
 } as const satisfies Prisma.ArticleSelect;
 

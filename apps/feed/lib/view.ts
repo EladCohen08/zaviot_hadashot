@@ -26,7 +26,6 @@ export interface RawArticle {
   publishedAt: DateLike;
   topic?: string | null;
   storySimilarity?: number | null;
-  imageUrl?: string | null;
   source: RawSource;
 }
 
@@ -259,7 +258,6 @@ export function toStoryListItem(raw: RawStory): StoryListItem {
     contrast: pickContrast(articles, raw.title),
     lede: summary?.bullets[0]?.text ?? null,
     blindspot: stored === undefined ? blindspotSide(coverage) : stored,
-    imageUrl: articles.find((a) => a.imageUrl)?.imageUrl ?? null,
   };
 }
 
