@@ -7,7 +7,7 @@ export interface HomeFeed {
 }
 
 /** Rows on the home page after the lead. */
-export const HOME_LIMIT = 30;
+export const HOME_LIMIT = 24;
 
 /**
  * Lead = the story with the most outlets among those active in the last 24h of data;
