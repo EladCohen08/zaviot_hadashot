@@ -371,7 +371,7 @@ def test_the_backfill_lets_a_due_live_run_go_first() -> None:
     class Live:
         def __init__(self) -> None:
             self.calls = 0
-            self.old = dt.datetime.now(UTC) - dt.timedelta(minutes=20)
+            self.old = dt.datetime.now(UTC) - dt.timedelta(minutes=14)  # the next run is about to start
 
         def last_live_run(self) -> tuple[dt.datetime | None, bool]:
             self.calls += 1  # due at first; a run starts, then finishes on the third look
