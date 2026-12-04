@@ -7,7 +7,7 @@ Measured on prod (Neon free tier via Vercel, GitHub Actions `ubuntu-latest`), 20
 One run = ingest, embed, cluster, summarize, prune (`pipeline/src/zaviot_pipeline/runner.py`), every 15 minutes
 (`.github/workflows/pipeline.yml`, timeout 14 min).
 
-| Step | First run (13:25, cold) | Warm run with backlog (13:46) | Steady state (target) |
+| Step | First run (13:25, cold) | Warm run with backlog (13:46) | Steady state (measured 17:15-22:55) |
 |---|---|---|---|
 | setup + model cache restore (2.7 GB) | 8 s (cache miss) | 43 s (34 s restore) | ~40 s |
 | ingest: 86 feeds + up to 300 article pages | 52 s | 49 s | ~50 s |
@@ -15,7 +15,7 @@ One run = ingest, embed, cluster, summarize, prune (`pipeline/src/zaviot_pipelin
 | embed (bge-m3, CPU, ~10/s) | 1,000 in 147 s | 1,000 in 105 s (backlog) | ~60 new a run: ~6 s |
 | cluster (72 h window) | 4 s | 3 s | ~3 s |
 | summaries (Gemini free tier) | 17 then 429 | 40 in 215 s | ≤ 90 s budget |
-| **job total** | **5 min 11 s** | **7 min 05 s** | **≤ 3.5 min** |
+| **job total** (`run` job) | **5 min 11 s** | **7 min 05 s** | **median 2 min 03 s, max 4 min 03 s** (11 runs) |
 
 What moved the time and what didn't:
 - **Summaries were the slowest stage**: the free tier allows ~15 calls a minute (40 sequential calls took 3.6 min;
@@ -58,10 +58,15 @@ Retention (`stages/prune.py`, every run):
 4. Deleted space is reused by later rows (autovacuum), so the database file stops growing once retention
    holds; it does not shrink.
 
+### Measured (2026-12-04 22:58 Israel time)
+
+After the 45-day backfill (2026-10-21 to today, 36,156 articles kept, 115-327 shown stories a day): **156 MB
+(31 %)**. Live runs prune ~350-600 settled rows a run while the backfill's last days settle.
+
 ### Projection (12 months)
 
-Live volume ~3,500 articles a day (to be confirmed from a week of cron runs), ~52 % in shown stories, ~550 shown
-stories a day:
+Assumed live volume ~3,500 articles a day (measured so far: ~1,500-1,900 a full day, ~100 an hour at night), ~52 % in shown
+stories, ~550 shown stories a day (measured: ~170-330):
 
 | Part | Size |
 |---|---|
