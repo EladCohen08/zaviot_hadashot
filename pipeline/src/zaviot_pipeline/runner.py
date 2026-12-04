@@ -1,4 +1,4 @@
-"""One pipeline run: lock -> PipelineRun row -> ingest, embed, cluster, summarize -> finish row -> notify.
+"""One pipeline run: lock -> PipelineRun row -> ingest, embed, cluster, summarize, prune -> finish -> notify.
 
 Each stage commits its own transaction and selects its work by state, so a run that dies at any point is
 finished by the next one. A second run that starts while one is going exits at once (advisory lock)."""
@@ -22,6 +22,7 @@ from zaviot_pipeline.repository import Repository
 from zaviot_pipeline.stages.cluster import run_cluster
 from zaviot_pipeline.stages.embed import run_embed
 from zaviot_pipeline.stages.ingest import Fetcher, PageFetcher, run_ingest
+from zaviot_pipeline.stages.prune import run_prune
 from zaviot_pipeline.stages.summarize import run_summarize
 from zaviot_pipeline.summarizer import Summarizer
 
@@ -101,11 +102,13 @@ def run_once(
             stage = "ingest"
             counts |= run_ingest(repo, settings, now=clock(), fetcher=fetcher, page_fetcher=page_fetcher)
             stage = "embed"
-            counts |= run_embed(repo, embedder, settings)
+            counts |= run_embed(repo, embedder, settings, now=clock())
             stage = "cluster"
             counts |= run_cluster(repo, settings, now=clock())
             stage = "summarize"
             counts |= run_summarize(repo, summarizer, settings, now=clock())
+            stage = "prune"
+            counts |= run_prune(repo, settings, now=clock())
         except Exception as e:
             counts["duration_ms"] = int((time.perf_counter() - t0) * 1000)
             error = f"{stage}: {type(e).__name__}: {e}"[:2000]

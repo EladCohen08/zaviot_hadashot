@@ -284,14 +284,17 @@ class PostgresRepository:
             )
 
     # ------------------------------------------------------------------ embed
-    def articles_to_embed(self, limit: int) -> list[tuple[str, str]]:
-        # Recent rows oldest first, so clustering always sees a time-ordered prefix (as the eval does);
-        # the v1 backlog (older than the cluster lookback) last.
+    def articles_to_embed(
+        self, since: dt.datetime, ingested_since: dt.datetime, limit: int
+    ) -> list[tuple[str, str]]:
+        # Oldest first, so clustering always sees a time-ordered prefix (as the eval does).
         rows = self.conn.execute(
-            """SELECT id, title FROM article WHERE embedding IS NULL
-               ORDER BY ingested_at < now() - interval '7 days', coalesce(published_at, ingested_at), id
+            """SELECT id, title FROM article
+               WHERE embedding IS NULL
+                 AND (coalesce(published_at, ingested_at) >= %s OR ingested_at >= %s)
+               ORDER BY coalesce(published_at, ingested_at), id
                LIMIT %s""",
-            [limit],
+            [since, ingested_since, limit],
         ).fetchall()
         return [(str(r[0]), str(r[1])) for r in rows]
 
@@ -304,7 +307,7 @@ class PostgresRepository:
 
     # ------------------------------------------------------------------ cluster
     def articles_to_group(
-        self, since: dt.datetime, unassigned_since: dt.datetime, limit: int
+        self, since: dt.datetime, unassigned_since: dt.datetime, limit: int, until: dt.datetime | None = None
     ) -> list[ClusterArticle]:
         rows = self.conn.execute(
             """SELECT id, title, lead, source_id, coalesce(published_at, ingested_at) AS at, topic::text,
@@ -312,8 +315,9 @@ class PostgresRepository:
                FROM article
                WHERE embedding IS NOT NULL
                  AND (coalesce(published_at, ingested_at) >= %s OR (story_id IS NULL AND ingested_at >= %s))
+                 AND (%s::timestamptz IS NULL OR coalesce(published_at, ingested_at) <= %s)
                ORDER BY at DESC, id DESC LIMIT %s""",
-            [since, unassigned_since, limit],
+            [since, unassigned_since, until, until, limit],
             binary=True,  # halfvec as 2 bytes a dimension, not text: ~12 MB a run for 6,000 articles
         ).fetchall()
         return [
@@ -336,22 +340,20 @@ class PostgresRepository:
                 "id": s.id,
                 "title": s.title,
                 "topic": s.topic.value if s.topic else None,
-                "centroid": _half(s.centroid),
                 "at": s.last_activity_at,
             }
             for s in stories
         ]
         with self.conn.cursor() as cur:
             cur.executemany(
-                """INSERT INTO story (id, title, topic, centroid, last_activity_at, summary_stale)
-                   VALUES (%(id)s, %(title)s, %(topic)s::topic, %(centroid)s, %(at)s, false)""",
+                """INSERT INTO story (id, title, topic, last_activity_at, summary_stale)
+                   VALUES (%(id)s, %(title)s, %(topic)s::topic, %(at)s, false)""",
                 [p for p, s in zip(params, stories, strict=True) if s.created],
             )
             cur.executemany(
-                """UPDATE story SET centroid = %(centroid)s,
-                                    last_activity_at = greatest(last_activity_at, %(at)s),
-                                    topic = coalesce(topic, %(topic)s::topic),
-                                    updated_at = now()
+                """UPDATE story SET last_activity_at = greatest(last_activity_at, %(at)s),
+                                   topic = coalesce(topic, %(topic)s::topic),
+                                   updated_at = now()
                    WHERE id = %(id)s""",
                 [p for p, s in zip(params, stories, strict=True) if not s.created],
             )
@@ -384,6 +386,76 @@ class PostgresRepository:
                    WHERE id = ANY(%s::text[])""",
                 [RESUMMARISE_GROWTH, ids],
             )
+
+    # ------------------------------------------------------------------ storage
+    def prune(
+        self,
+        settled_at: dt.datetime,
+        settled_ingested: dt.datetime,
+        archive_before: dt.datetime | None,
+        runs_before: dt.datetime,
+    ) -> dict[str, int]:
+        p = {"at": settled_at, "ing": settled_ingested, "arch": archive_before, "runs": runs_before}
+        settled = "coalesce(a.published_at, a.ingested_at) < %(at)s AND a.ingested_at < %(ing)s"
+        with self.conn.cursor() as cur:
+            # never shown: in no story, or in a settled one-outlet story. Labelled rows (eval data) stay.
+            cur.execute(
+                f"""DELETE FROM article a
+                    WHERE {settled}
+                      AND (a.story_id IS NULL OR a.story_id IN (
+                           SELECT id FROM story WHERE source_count < 2 AND last_activity_at < %(at)s))
+                      AND NOT EXISTS (SELECT 1 FROM labeling.article_label l WHERE l.article_id = a.id)
+                    RETURNING a.story_id""",
+                p,
+            )
+            gone = cur.fetchall()
+            unshown = len(gone)
+            cur.execute(
+                "SELECT refresh_story_stats(%s::text[])",
+                [sorted({str(r[0]) for r in gone if r[0] is not None})],
+            )
+            cur.execute(
+                """DELETE FROM story s WHERE s.source_count < 2 AND s.last_activity_at < %(at)s
+                     AND NOT EXISTS (SELECT 1 FROM article a WHERE a.story_id = s.id)""",
+                p,
+            )
+            stories = cur.rowcount
+            cur.execute(
+                # a story still growing keeps its members' text (summaries read the oldest ones)
+                f"""UPDATE article a SET embedding = NULL, lead = NULL, description = NULL
+                    WHERE {settled}
+                      AND (a.embedding IS NOT NULL OR a.lead IS NOT NULL OR a.description IS NOT NULL)
+                      AND NOT EXISTS (SELECT 1 FROM story s
+                                      WHERE s.id = a.story_id AND s.last_activity_at >= %(at)s)""",
+                p,
+            )
+            slimmed = cur.rowcount
+            archived = 0
+            if archive_before is not None:
+                cur.execute(
+                    """DELETE FROM article WHERE coalesce(published_at, ingested_at) < %(arch)s
+                       RETURNING story_id""",
+                    p,
+                )
+                gone = cur.fetchall()
+                archived = len(gone)
+                touched = sorted({str(r[0]) for r in gone if r[0] is not None})
+                cur.execute(
+                    """DELETE FROM story s WHERE s.id = ANY(%s::text[])
+                         AND NOT EXISTS (SELECT 1 FROM article a WHERE a.story_id = s.id)""",
+                    [touched],
+                )
+                stories += cur.rowcount
+                cur.execute("SELECT refresh_story_stats(%s::text[])", [touched])
+            cur.execute("DELETE FROM pipeline_run WHERE started_at < %(runs)s AND status <> 'RUNNING'", p)
+            runs = cur.rowcount
+        return {
+            "pruned_unshown": unshown,
+            "pruned_slimmed": slimmed,
+            "pruned_stories": stories,
+            "pruned_archive": archived,
+            "pruned_runs": runs,
+        }
 
     # ------------------------------------------------------------------ summarize
     def stories_to_summarize(self, active_since: dt.datetime, limit: int) -> list[StoryInput]:

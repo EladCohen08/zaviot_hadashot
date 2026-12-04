@@ -48,7 +48,6 @@ class StoryWrite:
     created: bool
     title: str
     topic: Topic | None
-    centroid: npt.NDArray[np.float64]  # mean of the member vectors in the window
     last_activity_at: dt.datetime
 
 
@@ -91,18 +90,23 @@ class Repository(Protocol):
         ...
 
     # --- embed
-    def articles_to_embed(self, limit: int) -> list[tuple[str, str]]:
-        """(id, title) of articles with no embedding: recent ones in time order, then the old backlog."""
+    def articles_to_embed(
+        self, since: dt.datetime, ingested_since: dt.datetime, limit: int
+    ) -> list[tuple[str, str]]:
+        """(id, title) of articles with no embedding that grouping can still reach (published, else ingested,
+        since `since`, or ingested since `ingested_since`), oldest first. Settled rows whose vector was pruned
+        are never re-embedded."""
         ...
 
     def save_embeddings(self, ids: Sequence[str], vectors: npt.NDArray[np.float32], model: str) -> None: ...
 
     # --- cluster
     def articles_to_group(
-        self, since: dt.datetime, unassigned_since: dt.datetime, limit: int
+        self, since: dt.datetime, unassigned_since: dt.datetime, limit: int, until: dt.datetime | None = None
     ) -> list[ClusterArticle]:
         """Embedded articles published (else ingested) since `since`, plus embedded articles without a story
-        ingested since `unassigned_since`; the newest `limit` of them, returned oldest first."""
+        ingested since `unassigned_since`; none after `until` (a backfill replays the past); the newest
+        `limit` of them, returned oldest first."""
         ...
 
     def save_clusters(self, stories: Sequence[StoryWrite], members: Sequence[Membership]) -> None:
@@ -117,6 +121,20 @@ class Repository(Protocol):
 
     def save_summaries(self, summaries: dict[str, dict[str, Any]]) -> None:
         """Store StorySummaryV1 JSON, use its neutral title as the story title, clear summary_stale."""
+        ...
+
+    # --- storage
+    def prune(
+        self,
+        settled_at: dt.datetime,
+        settled_ingested: dt.datetime,
+        archive_before: dt.datetime | None,
+        runs_before: dt.datetime,
+    ) -> dict[str, int]:
+        """Settled = published (else ingested) before `settled_at` and ingested before `settled_ingested`.
+        Delete settled articles that are in no story or in a one-outlet story (and such stories once empty);
+        clear embedding, lead and description of the other settled ones; delete articles and stories older
+        than `archive_before`, and pipeline_run rows started before `runs_before`. One transaction."""
         ...
 
     # --- run bookkeeping

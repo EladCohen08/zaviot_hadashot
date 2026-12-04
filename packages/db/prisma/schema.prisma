@@ -4,7 +4,7 @@
 // - Prisma models are PascalCase and fields camelCase; every table and column is mapped to snake_case,
 //   so the Python pipeline writes plain SQL against snake_case names.
 // - Things Prisma 7 can't express live only in the migration SQL: halfvec columns (declared Unsupported
-//   here), the HNSW and partial indexes, and the SQL functions normalize_title() and refresh_story_stats().
+//   here), the partial indexes, and the SQL functions normalize_title() and refresh_story_stats().
 //   `prisma migrate diff` ignores them, so CI can still require an empty diff.
 // - Labeling / ML-training data lives in the separate `labeling` schema, not in production tables.
 
@@ -197,8 +197,9 @@ model Article {
   storyId         String?                      @map("story_id")
   /// Cosine similarity to the story centroid when the article joined it.
   storySimilarity Float?                       @map("story_similarity")
-  /// L2-normalised bge-m3 dense embedding of the title (headline only; see docs/clustering.md). HNSW index
-  /// (cosine) in the migration.
+  /// L2-normalised bge-m3 dense embedding of the title (headline only; see docs/clustering.md). Only rows the
+  /// grouping can still reach keep one; the pipeline's prune stage clears older ones (docs/ops.md). No index:
+  /// nothing searches by similarity in SQL.
   embedding       Unsupported("halfvec(1024)")?
   /// Model id that produced `embedding`, e.g. "BAAI/bge-m3"; lets a model change re-embed old rows.
   embeddingModel  String?                      @map("embedding_model")
@@ -238,9 +239,6 @@ model Story {
   summaryStale        Boolean                      @default(true) @map("summary_stale")
   /// article_count at the time of the last summary.
   summaryArticleCount Int                          @default(0) @map("summary_article_count")
-  /// Plain mean of the member embeddings (NOT re-normalised: the pipeline keeps sum = mean × article_count;
-  /// compare by cosine). HNSW index in the migration.
-  centroid            Unsupported("halfvec(1024)")?
   // Counts below are maintained by refresh_story_stats(story_ids) (SQL function in the migration).
   articleCount        Int                          @default(0) @map("article_count")
   /// Distinct sources.

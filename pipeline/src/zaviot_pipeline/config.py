@@ -26,6 +26,16 @@ class Settings(BaseSettings):
     window_hours: float = 72.0  # every run re-groups the articles of this window
     group_tau: float | None = None  # overrides the model's merge threshold (tests, experiments)
     cluster_cap_per_run: int = 12000  # newest articles of the window grouped per run (~2,000 a day)
+    # An article embedded late (an outage, a backfill) whose time is already outside the window is still
+    # grouped if it was ingested this recently.
+    late_hours: float = 48.0
+
+    # --- storage (docs/ops.md): once grouping can't reach an article any more ("settled": older than the
+    # window + 24 h and ingested more than `late_hours` ago) its vector, lead and feed text are cleared, and
+    # it is deleted if its story has one outlet (the site never shows those). `archive_days`: everything
+    # older is deleted (None = keep forever).
+    archive_days: float | None = None
+    run_log_days: float = 30.0  # pipeline_run rows kept
 
     # --- ingest
     fetch_timeout_s: float = 15.0

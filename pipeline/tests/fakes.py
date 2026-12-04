@@ -162,10 +162,16 @@ class FakeRepository:
             self.articles[copy_id].setdefault("syndicated_of_id", orig)
 
     # --- embed
-    def articles_to_embed(self, limit: int) -> list[tuple[str, str]]:
-        todo = [a for a in self.articles.values() if a["embedding"] is None]
-        old = self.now - dt.timedelta(days=7)
-        todo.sort(key=lambda a: (a["ingested_at"] < old, a["published_at"] or a["ingested_at"], a["id"]))
+    def articles_to_embed(
+        self, since: dt.datetime, ingested_since: dt.datetime, limit: int
+    ) -> list[tuple[str, str]]:
+        todo = [
+            a
+            for a in self.articles.values()
+            if a["embedding"] is None
+            and ((a["published_at"] or a["ingested_at"]) >= since or a["ingested_at"] >= ingested_since)
+        ]
+        todo.sort(key=lambda a: (a["published_at"] or a["ingested_at"], a["id"]))
         return [(a["id"], a["title"]) for a in todo[:limit]]
 
     def save_embeddings(self, ids: Sequence[str], vectors: np.ndarray, model: str) -> None:
@@ -176,7 +182,7 @@ class FakeRepository:
 
     # --- cluster
     def articles_to_group(
-        self, since: dt.datetime, unassigned_since: dt.datetime, limit: int
+        self, since: dt.datetime, unassigned_since: dt.datetime, limit: int, until: dt.datetime | None = None
     ) -> list[ClusterArticle]:
         def at(a: dict[str, Any]) -> dt.datetime:
             return a["published_at"] or a["ingested_at"]
@@ -186,6 +192,7 @@ class FakeRepository:
             for a in self.articles.values()
             if a["embedding"] is not None
             and (at(a) >= since or (a["story_id"] is None and a["ingested_at"] >= unassigned_since))
+            and (until is None or at(a) <= until)
         ]
         rows.sort(key=lambda a: (at(a), a["id"]))
         return [
@@ -214,11 +221,9 @@ class FakeRepository:
                     "summary_article_count": 0,
                     "summary_stale": False,
                     "last_activity_at": s.last_activity_at,
-                    "centroid": s.centroid,
                 }
             else:
                 row = self.stories[s.id]
-                row["centroid"] = s.centroid
                 row["last_activity_at"] = max(row["last_activity_at"], s.last_activity_at)
         touched = {s.id for s in stories} | {m.story_id for m in members}
         for m in members:
@@ -235,6 +240,61 @@ class FakeRepository:
                 row["last_activity_at"] = max(a["published_at"] or a["ingested_at"] for a in arts)
             changed = row["summary"] is None or abs(row["article_count"] - row["summary_article_count"]) >= 3
             row["summary_stale"] = row["summary_stale"] or (row["source_count"] >= 2 and changed)
+
+    # --- storage
+    def prune(
+        self,
+        settled_at: dt.datetime,
+        settled_ingested: dt.datetime,
+        archive_before: dt.datetime | None,
+        runs_before: dt.datetime,
+    ) -> dict[str, int]:
+        def at(a: dict[str, Any]) -> dt.datetime:
+            return a["published_at"] or a["ingested_at"]
+
+        def settled(a: dict[str, Any]) -> bool:
+            return at(a) < settled_at and a["ingested_at"] < settled_ingested
+
+        def unshown(a: dict[str, Any]) -> bool:
+            s = self.stories.get(a["story_id"]) if a["story_id"] else None
+            return s is None or (s.get("source_count", 0) < 2 and s["last_activity_at"] < settled_at)
+
+        gone = [aid for aid, a in self.articles.items() if settled(a) and unshown(a)]
+        for aid in gone:
+            del self.articles[aid]
+        alive = {a["story_id"] for a in self.articles.values()}
+        empty = [
+            sid
+            for sid, s in self.stories.items()
+            if s.get("source_count", 0) < 2 and s["last_activity_at"] < settled_at and sid not in alive
+        ]
+        for sid in empty:
+            del self.stories[sid]
+
+        def quiet(a: dict[str, Any]) -> bool:
+            s = self.stories.get(a["story_id"]) if a["story_id"] else None
+            return s is None or s["last_activity_at"] < settled_at
+
+        slim = [a for a in self.articles.values() if settled(a) and quiet(a) and a["embedding"] is not None]
+        for a in slim:
+            a["embedding"] = a["lead"] = a["description"] = None
+        archived = 0
+        if archive_before is not None:
+            old = [aid for aid, a in self.articles.items() if at(a) < archive_before]
+            archived = len(old)
+            for aid in old:
+                del self.articles[aid]
+            alive = {a["story_id"] for a in self.articles.values()}
+            for sid in [sid for sid, s in self.stories.items() if s["last_activity_at"] < archive_before]:
+                if sid not in alive:
+                    del self.stories[sid]
+        return {
+            "pruned_unshown": len(gone),
+            "pruned_slimmed": len(slim),
+            "pruned_stories": len(empty),
+            "pruned_archive": archived,
+            "pruned_runs": 0,
+        }
 
     # --- summarize
     def stories_to_summarize(self, active_since: dt.datetime, limit: int) -> list[StoryInput]:
