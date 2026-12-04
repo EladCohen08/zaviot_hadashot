@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { LEAN_LABEL } from '@/lib/lean';
 import type { Lean, StoryDetail, TimelineArticle } from '@/lib/types';
 import { leanClass, OutletName, Swatch } from '../ui/Outlet';
@@ -18,9 +19,10 @@ export function SummaryBlock({ story }: { story: StoryDetail }) {
               <li key={b.text}>
                 {b.text}
                 {b.sources.map((s) => (
-                  <span key={s} className="cite">
-                    {s}
-                  </span>
+                  <Fragment key={s}>
+                    {' '}
+                    <span className="cite">{s}</span>
+                  </Fragment>
                 ))}
               </li>
             ))}

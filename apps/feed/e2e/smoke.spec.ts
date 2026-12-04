@@ -142,3 +142,14 @@ test('a story page leads on: the day edition and more stories', async ({ page })
   await day.click();
   await expect(page).toHaveURL(/\/archive\/\d{4}-\d{2}-\d{2}$/);
 });
+
+test('no page scrolls sideways on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['/', '/story/e2e-lead', '/archive', '/blindspot', '/sources']) {
+    await page.goto(path);
+    const sideways = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(sideways, path).toBeLessThanOrEqual(0);
+  }
+});
