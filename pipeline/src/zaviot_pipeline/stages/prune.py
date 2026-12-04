@@ -2,7 +2,8 @@
 
 An article is *settled* once grouping can no longer reach it: published (else ingested) more than
 `window_hours` + 24 h ago and ingested more than `late_hours` ago. Then nothing reads its vector, lead or feed
-text, so they are cleared, and if its story has a single outlet (never shown on the site) it is deleted.
+text, so they are cleared (once its story has gone quiet too: summaries read a story's oldest articles), and
+if its story has a single outlet (never shown on the site) it is deleted, unless it carries an eval label.
 Articles older than `archive_days` are deleted with their stories. Selected by state, so a skipped run is
 caught up by the next."""
 

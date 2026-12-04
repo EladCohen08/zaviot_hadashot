@@ -398,15 +398,22 @@ class PostgresRepository:
         p = {"at": settled_at, "ing": settled_ingested, "arch": archive_before, "runs": runs_before}
         settled = "coalesce(a.published_at, a.ingested_at) < %(at)s AND a.ingested_at < %(ing)s"
         with self.conn.cursor() as cur:
-            # never shown: in no story, or in a settled one-outlet story
+            # never shown: in no story, or in a settled one-outlet story. Labelled rows (eval data) stay.
             cur.execute(
                 f"""DELETE FROM article a
                     WHERE {settled}
                       AND (a.story_id IS NULL OR a.story_id IN (
-                           SELECT id FROM story WHERE source_count < 2 AND last_activity_at < %(at)s))""",
+                           SELECT id FROM story WHERE source_count < 2 AND last_activity_at < %(at)s))
+                      AND NOT EXISTS (SELECT 1 FROM labeling.article_label l WHERE l.article_id = a.id)
+                    RETURNING a.story_id""",
                 p,
             )
-            unshown = cur.rowcount
+            gone = cur.fetchall()
+            unshown = len(gone)
+            cur.execute(
+                "SELECT refresh_story_stats(%s::text[])",
+                [sorted({str(r[0]) for r in gone if r[0] is not None})],
+            )
             cur.execute(
                 """DELETE FROM story s WHERE s.source_count < 2 AND s.last_activity_at < %(at)s
                      AND NOT EXISTS (SELECT 1 FROM article a WHERE a.story_id = s.id)""",
@@ -414,9 +421,12 @@ class PostgresRepository:
             )
             stories = cur.rowcount
             cur.execute(
+                # a story still growing keeps its members' text (summaries read the oldest ones)
                 f"""UPDATE article a SET embedding = NULL, lead = NULL, description = NULL
                     WHERE {settled}
-                      AND (a.embedding IS NOT NULL OR a.lead IS NOT NULL OR a.description IS NOT NULL)""",
+                      AND (a.embedding IS NOT NULL OR a.lead IS NOT NULL OR a.description IS NOT NULL)
+                      AND NOT EXISTS (SELECT 1 FROM story s
+                                      WHERE s.id = a.story_id AND s.last_activity_at >= %(at)s)""",
                 p,
             )
             slimmed = cur.rowcount

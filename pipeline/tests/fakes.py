@@ -270,10 +270,14 @@ class FakeRepository:
         ]
         for sid in empty:
             del self.stories[sid]
-        slim = [a for a in self.articles.values() if settled(a) and a["embedding"] is not None]
-        for a in self.articles.values():
-            if settled(a):
-                a["embedding"] = a["lead"] = a["description"] = None
+
+        def quiet(a: dict[str, Any]) -> bool:
+            s = self.stories.get(a["story_id"]) if a["story_id"] else None
+            return s is None or s["last_activity_at"] < settled_at
+
+        slim = [a for a in self.articles.values() if settled(a) and quiet(a) and a["embedding"] is not None]
+        for a in slim:
+            a["embedding"] = a["lead"] = a["description"] = None
         archived = 0
         if archive_before is not None:
             old = [aid for aid, a in self.articles.items() if at(a) < archive_before]

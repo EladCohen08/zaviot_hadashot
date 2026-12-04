@@ -193,6 +193,18 @@ def test_prune_slims_settled_rows_and_drops_unshown_ones(repo: PostgresRepositor
     n_stories = repo.conn.execute("SELECT count(*) FROM story").fetchone()
     assert n_stories == (2,)
 
+    # a settled member of a story that is still active keeps its text
+    a5 = store(repo, ("iran: talks", "maariv", 4))[0]
+    run_embed(repo, FakeEmbedder(dim=1024), S)
+    repo.conn.execute(
+        f"UPDATE article SET published_at = {old}, ingested_at = {old}, lead = 'z',"
+        " story_id = (SELECT story_id FROM article WHERE id = %s) WHERE id = %s",
+        [a4, a5],
+    )
+    run_prune(repo, S, now=NOW)
+    assert repo.conn.execute("SELECT lead FROM article WHERE id = %s", [a5]).fetchone() == ("z",)
+    repo.conn.execute("DELETE FROM article WHERE id = %s", [a5])
+
     # archive: everything older than archive_days goes, stories included
     c = run_prune(repo, Settings(window_hours=72, archive_days=5), now=NOW)
     assert c["pruned_archive"] == 2
