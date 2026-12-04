@@ -297,3 +297,18 @@ def test_the_backfill_waits_for_the_cron_runs_lock(
     bf = _backfill(world)
     assert bf.day(D1, entries)["inserted"] == 3
     assert polls == [bf.lock_poll_s]
+
+
+def test_a_stray_old_entry_or_an_empty_newest_file_does_not_end_the_walk() -> None:
+    files = {
+        "f/3": b"<urlset></urlset>",  # the newest file, just started
+        "f/2": _file("2026-09-27", *["2026-11-10"] * 9),  # new articles, one old one edited lately
+        "f/1": _file(*["2026-10-06"] * 5),
+    }
+
+    def get(url: str, user_agent: str | None = None) -> bytes | None:
+        return files.get(url)
+
+    es = archive_entries(Archive("hidabroot", "k.co.il", "f/{n}", newest=3), get, dt.date(2026, 10, 5),
+                         dt.date(2026, 11, 30))  # fmt: skip
+    assert {e.day for e in es} == {dt.date(2026, 10, 6), dt.date(2026, 11, 10)}

@@ -68,6 +68,12 @@ class Archive:
 
 W = "https://www.walla.co.il/sitemap/"
 ARCHIVES: tuple[Archive, ...] = (
+    # ynet/calcalist: `by_period/<from days ago>/<to days ago>/<page>`; 7/365 leaves out the last 7 days
+    Archive("ynet", "ynet.co.il", "https://www.ynet.co.il/api/google_site_map_by_period/0/7/{n}",
+            hint="modified", older=1, max_files=10),
+    Archive("calcalist", "calcalist.co.il",
+            "https://www.calcalist.co.il/api/google_site_map_by_period/0/7/{n}", hint="modified", older=1,
+            max_files=10, user_agent=BOT_USER_AGENT),
     Archive("ynet", "ynet.co.il", "https://www.ynet.co.il/api/google_site_map_by_period/7/365/{n}",
             hint="modified", older=1, max_files=60),
     Archive("calcalist", "calcalist.co.il",
@@ -264,10 +270,11 @@ def archive_entries(archive: Archive, get: Getter, first: dt.date, last: dt.date
     def keep(es: Sequence[Entry]) -> list[Entry]:
         return [e for e in es if first <= e.day <= until]
 
-    def one(url: str) -> list[Entry]:
+    def one(url: str) -> list[Entry] | None:
+        """None: the file is missing or blocked."""
         body = get(url, user_agent=archive.user_agent)
         if body is None:
-            return []
+            return None
         try:
             return parse_urlset(body, archive)
         except ET.ParseError as e:
@@ -275,11 +282,13 @@ def archive_entries(archive: Archive, get: Getter, first: dt.date, last: dt.date
             return []
 
     if "{yyyymm}" in t:
-        return keep([e for m in _months(first, until) for e in one(t.format(yyyymm=m.strftime("%Y%m")))])
+        return keep(
+            [e for m in _months(first, until) for e in one(t.format(yyyymm=m.strftime("%Y%m"))) or []]
+        )
     if "{yyyy}" in t:
-        return keep([e for y in range(first.year, until.year + 1) for e in one(t.format(yyyy=y))])
+        return keep([e for y in range(first.year, until.year + 1) for e in one(t.format(yyyy=y)) or []])
     if "{n}" not in t:
-        return keep(one(t))
+        return keep(one(t) or [])
     # numbered: find the newest file (new ones appear as the outlet publishes), then walk to older files
     n = archive.newest
     if archive.older == -1:
@@ -290,13 +299,17 @@ def archive_entries(archive: Archive, get: Getter, first: dt.date, last: dt.date
         if n < 1:
             break
         es = one(t.format(n=n))
-        if not es and archive.older == 1:
-            break  # past the last page
+        if es is None or (not es and archive.older == 1):
+            break  # missing or blocked (older files won't answer either), or past the last page
         out += keep(es)
-        days = [e.day for e in es]
-        if days and min(days) < first - dt.timedelta(days=1):
-            break  # this file reaches back before the first day: older files are older still
         n += archive.older
+        if not es:
+            continue  # an empty newest file
+        days = sorted(e.day for e in es)
+        # most of this file is before the first day: older files are older still. Not the oldest entry: a
+        # file of new articles can list a few old ones edited lately.
+        if days[len(days) // 5] < first - dt.timedelta(days=1):
+            break
     return out
 
 
