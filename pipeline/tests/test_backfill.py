@@ -7,6 +7,7 @@ import functools
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -176,6 +177,7 @@ PAGES = [
 class FakeStore:
     def __init__(self, repo: FakeRepository, size: int = 0) -> None:
         self.repo, self.size = repo, size
+        self.live: tuple[dt.datetime | None, bool] = (dt.datetime.now(UTC), False)  # a live run just ended
 
     def stored_urls(self, urls: Sequence[str]) -> set[str]:
         return {a["url"] for a in self.repo.articles.values()} & set(urls)
@@ -192,6 +194,9 @@ class FakeStore:
         for i in ids:
             if (a := self.repo.articles.get(i)) is not None:
                 a["ingested_at"] = self.repo.now
+
+    def last_live_run(self) -> tuple[dt.datetime | None, bool]:
+        return self.live
 
     def size_bytes(self) -> int:
         return self.size
@@ -360,3 +365,47 @@ def test_a_failing_probe_for_a_newer_file_is_not_an_error() -> None:
     es = archive_entries(Archive("i24news", "k.co.il", "f/{n}", newest=1), get, dt.date(2026, 10, 5),
                          dt.date(2026, 10, 7))  # fmt: skip
     assert [e.day for e in es] == [dt.date(2026, 10, 6)]
+
+
+def test_the_backfill_lets_a_due_live_run_go_first() -> None:
+    class Live:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.old = dt.datetime.now(UTC) - dt.timedelta(minutes=20)
+
+        def last_live_run(self) -> tuple[dt.datetime | None, bool]:
+            self.calls += 1  # due at first; a run starts, then finishes on the third look
+            if self.calls == 1:
+                return self.old, False
+            return dt.datetime.now(UTC), self.calls == 2
+
+    live = Live()
+    assert bf_run.wait_for_live(live, wait_s=10, poll_s=0)  # type: ignore[arg-type]
+    assert live.calls == 3
+
+
+def test_a_recent_live_run_means_no_wait() -> None:
+    class Live:
+        def last_live_run(self) -> tuple[dt.datetime | None, bool]:
+            return dt.datetime.now(UTC) - dt.timedelta(minutes=3), False
+
+    t0 = dt.datetime.now(UTC)
+    assert bf_run.wait_for_live(Live(), wait_s=10, poll_s=5)  # type: ignore[arg-type]
+    assert dt.datetime.now(UTC) - t0 < dt.timedelta(seconds=1)
+
+
+def test_the_lock_is_free_while_pages_are_read_and_titles_embedded(
+    world: tuple[FakeRepository, FakeStore, list[Entry], list[list[str]], PageCache],
+) -> None:
+    repo, _, entries, _, _ = world
+    bf = _backfill(world)
+    seen: list[bool] = []
+    embed = bf.embedder.embed
+
+    def spy(texts: Sequence[str]) -> Any:
+        seen.append(repo.locked)
+        return embed(texts)
+
+    bf.embedder.embed = spy  # type: ignore[method-assign]
+    bf.day(D1, entries)
+    assert seen == [False]

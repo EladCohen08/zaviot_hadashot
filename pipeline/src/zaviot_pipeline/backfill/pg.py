@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -27,6 +28,10 @@ class BackfillStore(Protocol):
 
     def touch(self, ids: Sequence[str]) -> None:
         """ingested_at := now() on rows not settled yet (the live prune leaves them alone)."""
+        ...
+
+    def last_live_run(self) -> tuple[dt.datetime | None, bool]:
+        """(start of the newest pipeline run, whether a run is going now)."""
         ...
 
     def size_bytes(self) -> int: ...
@@ -75,6 +80,15 @@ class PostgresBackfillStore:
             self.conn.execute(
                 "UPDATE article SET ingested_at = now() WHERE id = ANY(%s::text[])", [list(ids)]
             )
+
+    def last_live_run(self) -> tuple[dt.datetime | None, bool]:
+        row = self.conn.execute(
+            """SELECT max(started_at),
+                      -- a run that died stays RUNNING until the next one starts: only a recent one counts
+                      coalesce(bool_or(status = 'RUNNING' AND started_at > now() - interval '20 min'), false)
+               FROM pipeline_run"""
+        ).fetchone()
+        return (row[0], bool(row[1])) if row else (None, False)  # type: ignore[return-value]
 
     def size_bytes(self) -> int:
         row = self.conn.execute("SELECT pg_database_size(current_database())").fetchone()

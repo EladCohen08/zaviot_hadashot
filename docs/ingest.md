@@ -93,8 +93,10 @@ fills past days from the outlets' own sitemap archives and replays them through 
 - **Each page is read once** (`ingest/pages.py`, 1 request a second per host, 10 s timeout): og:title,
   `article:published_time` (else JSON-LD `datePublished`; a time without a zone is Israel time), lead,
   og:image, paywall. The page's own time decides the day. Pages are kept in `<state-dir>/state.sqlite`.
-- **Per Israel day, oldest first**: read the day's pages (no lock), then with the pipeline's advisory lock
-  (waits while a cron run holds it, released after the day): `prepare` (junk, batch dedupe, outlet suffix;
+- **Per Israel day, oldest first**: read the day's pages and embed the new titles (no lock; the model is the
+  slow part), let a due live run go first (none started in 16 min: wait up to 5 min for one to finish), then
+  hold the pipeline's advisory lock only for the writes and the grouping (~1 min; a cron run that finds it
+  taken exits LOCKED and the next one is 15 min later): `prepare` (junk, batch dedupe, outlet suffix;
   plus a page-title tail most of an outlet's titles share), skip what the live pipeline already stored
   (URL, or same outlet + title within 36 h), store, page info, syndicated copies, embed, then
   `run_cluster(now=end of day, replay=True)` and prune with the cutoffs a run at the end of that day would use.
