@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { DailyBlindspot, DailySignup } from '@/components/story/DailyBlindspot';
 import { ListPage } from '@/components/story/ListPage';
 import { BLINDSPOT_MIN_RATED, BLINDSPOT_SHARE } from '@/lib/lean';
 import { getBlindspots } from '@/lib/queries';
@@ -11,8 +12,18 @@ export const metadata = {
 
 export default async function BlindspotPage() {
   const stories = await getBlindspots();
+  const [top, ...rest] = stories;
   return (
     <ListPage
+      hero={
+        top ? (
+          <>
+            <DailyBlindspot story={top} />
+            {rest.length > 0 ? <h2 className="sec-title">עוד נקודות עיוורות</h2> : null}
+          </>
+        ) : null
+      }
+      aside={<DailySignup />}
       kicker={<span className="badge-blind">◐ נקודות עיוורות</span>}
       title="מה שצד אחד לא ראה"
       intro={
@@ -24,12 +35,14 @@ export default async function BlindspotPage() {
           </Link>
         </>
       }
-      stories={stories}
+      stories={top ? rest : stories}
       empty={
-        <>
-          <p className="h-l">אין כרגע נקודות עיוורות</p>
-          <p>אף סיפור מהימים האחרונים לא סוקר כמעט רק בצד אחד של המפה.</p>
-        </>
+        top ? null : (
+          <>
+            <p className="h-l">אין כרגע נקודות עיוורות</p>
+            <p>אף סיפור מהימים האחרונים לא סוקר כמעט רק בצד אחד של המפה.</p>
+          </>
+        )
       }
     />
   );

@@ -31,6 +31,7 @@ export const metadata: Metadata = {
   description:
     'כל הסיפורים החדשותיים בישראל, מקובצים מכל כלי התקשורת, עם פיזור הסיקור משמאל לימין ומה שכל צד מדגיש.',
   openGraph: { locale: 'he_IL', siteName: 'זוויות חדשות', type: 'website' },
+  twitter: { card: 'summary_large_image' },
 };
 
 export const viewport: Viewport = {
