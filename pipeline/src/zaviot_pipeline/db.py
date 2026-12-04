@@ -287,12 +287,13 @@ class PostgresRepository:
     def articles_to_embed(
         self, since: dt.datetime, ingested_since: dt.datetime, limit: int
     ) -> list[tuple[str, str]]:
-        # Oldest first, so clustering always sees a time-ordered prefix (as the eval does).
+        # Newest first: after a gap (a missed cron, a backlog) today's news is grouped in the next run, and
+        # older rows follow in later runs; every run re-groups the whole window, so order costs nothing.
         rows = self.conn.execute(
             """SELECT id, title FROM article
                WHERE embedding IS NULL
                  AND (coalesce(published_at, ingested_at) >= %s OR ingested_at >= %s)
-               ORDER BY coalesce(published_at, ingested_at), id
+               ORDER BY coalesce(published_at, ingested_at) DESC, id
                LIMIT %s""",
             [since, ingested_since, limit],
         ).fetchall()

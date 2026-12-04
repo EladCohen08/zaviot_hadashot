@@ -171,7 +171,8 @@ class FakeRepository:
             if a["embedding"] is None
             and ((a["published_at"] or a["ingested_at"]) >= since or a["ingested_at"] >= ingested_since)
         ]
-        todo.sort(key=lambda a: (a["published_at"] or a["ingested_at"], a["id"]))
+        todo.sort(key=lambda a: a["id"])
+        todo.sort(key=lambda a: a["published_at"] or a["ingested_at"], reverse=True)
         return [(a["id"], a["title"]) for a in todo[:limit]]
 
     def save_embeddings(self, ids: Sequence[str], vectors: np.ndarray, model: str) -> None:

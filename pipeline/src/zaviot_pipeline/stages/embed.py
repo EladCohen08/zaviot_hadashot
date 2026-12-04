@@ -1,4 +1,4 @@
-"""Stage 2: embed every article grouping can reach that has no vector yet (time order, capped per run).
+"""Stage 2: embed every article grouping can reach that has no vector yet (newest first, capped per run).
 
 A model error raises and aborts the run: rows keep `embedding IS NULL` and the next run retries them."""
 
