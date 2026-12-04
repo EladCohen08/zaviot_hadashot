@@ -409,3 +409,14 @@ def test_the_lock_is_free_while_pages_are_read_and_titles_embedded(
     bf.embedder.embed = spy  # type: ignore[method-assign]
     bf.day(D1, entries)
     assert seen == [False]
+
+
+def test_a_live_run_going_now_is_waited_for_until_it_ends() -> None:
+    started = dt.datetime.now(UTC) - dt.timedelta(minutes=2)
+    looks = iter([(started, True), (started, True), (started, False)])
+
+    class Live:
+        def last_live_run(self) -> tuple[dt.datetime | None, bool]:
+            return next(looks)
+
+    assert bf_run.wait_for_live(Live(), wait_s=10, poll_s=0)  # type: ignore[arg-type]

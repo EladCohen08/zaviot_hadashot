@@ -212,8 +212,9 @@ def wait_for_live(store: BackfillStore, *, wait_s: float = 300, poll_s: float = 
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
         time.sleep(poll_s)
-        latest, running = store.last_live_run()
-        if latest is not None and latest > newest and not running:
+        latest, still = store.last_live_run()
+        # done: the run going at the first look has finished, or a newer one started and finished
+        if not still and latest is not None and (running or latest > newest):
             return True
     log.warning("no live run finished in %.0f s; taking the lock anyway", wait_s)
     return False
