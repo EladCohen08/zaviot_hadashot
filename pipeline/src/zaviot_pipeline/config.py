@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     # window + 24 h and ingested more than `late_hours` ago) its vector, lead and feed text are cleared, and
     # it is deleted if its story has one outlet (the site never shows those). `archive_days`: everything
     # older is deleted (None = keep forever).
-    archive_days: float | None = None
+    archive_days: float | None = 45.0  # what fits the free tier under 60 % (docs/ops.md)
     run_log_days: float = 30.0  # pipeline_run rows kept
 
     # --- ingest
