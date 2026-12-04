@@ -28,6 +28,9 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+import numpy as np
+import numpy.typing as npt
+
 from zaviot_pipeline.backfill.archives import ARCHIVES, MODIFIED_SLACK_DAYS, Entry, day_bounds
 from zaviot_pipeline.backfill.pagecache import CachedPage, PageCache
 from zaviot_pipeline.backfill.pg import BackfillStore
@@ -197,6 +200,25 @@ _PERMANENT = ("HTTP ", BOT_WALL, "not an article page", "extract failed")
 
 
 # --- the locked part -------------------------------------------------------------------------------------
+LIVE_EVERY = dt.timedelta(minutes=16)  # the live pipeline runs every 15 min
+
+
+def wait_for_live(store: BackfillStore, *, wait_s: float = 300, poll_s: float = 15) -> bool:
+    """When a live run is due (none started in the last 16 min), wait up to `wait_s` for one to start and
+    finish, so the backfill never takes the lock it needs. True when the live pipeline is not behind."""
+    newest, running = store.last_live_run()
+    if newest is None or (dt.datetime.now(dt.UTC) - newest < LIVE_EVERY and not running):
+        return True  # no live pipeline here, or it just ran
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        time.sleep(poll_s)
+        latest, running = store.last_live_run()
+        if latest is not None and latest > newest and not running:
+            return True
+    log.warning("no live run finished in %.0f s; taking the lock anyway", wait_s)
+    return False
+
+
 @contextmanager
 def locked(repo: Repository, *, wait_s: float = 3600, poll_s: float = 15) -> Generator[None]:
     """The pipeline's advisory lock, waiting while a cron run holds it."""
@@ -209,19 +231,6 @@ def locked(repo: Repository, *, wait_s: float = 3600, poll_s: float = 15) -> Gen
         yield
     finally:
         repo.unlock()
-
-
-def embed_new(
-    repo: Repository, embedder: Embedder, settings: Settings, rows: Sequence[tuple[str, str]]
-) -> int:
-    """Embed the day's new articles only (as the embed stage would: titles, the same model). Not
-    `run_embed`: at a past `now` it would also re-embed every live row whose vector the prune cleared."""
-    for i in range(0, len(rows), settings.embed_cap_per_run):
-        chunk = rows[i : i + settings.embed_cap_per_run]
-        vectors = embedder.embed([title for _, title in chunk])
-        with repo.transaction():
-            repo.save_embeddings([aid for aid, _ in chunk], vectors, settings.embed_model)
-    return len(rows)
 
 
 def settle_and_prune(
@@ -237,55 +246,85 @@ def settle_and_prune(
     return {"settled": len(ids), **counts}
 
 
-def load_day(
-    day: dt.date,
-    repo: Repository,
-    store: BackfillStore,
-    cache: PageCache,
-    embedder: Embedder,
-    settings: Settings,
-) -> dict[str, int]:
-    """Store, embed, group and prune the day. Call with the lock held."""
+@dataclass(frozen=True, slots=True)
+class DayPlan:
+    """A day's articles, ready to write: everything slow (page reads, the model) happens before the lock."""
+
+    end: dt.datetime
+    pages: dict[str, CachedPage]  # url -> page
+    items: list[Item]  # to store, oldest first
+    vectors: dict[str, npt.NDArray[np.float32]]  # url -> title embedding
+    counts: dict[str, int]
+
+
+def plan_day(
+    day: dt.date, repo: Repository, store: BackfillStore, cache: PageCache, embedder: Embedder
+) -> DayPlan:
+    """Items for the day and their title embeddings (the embed stage's input and model). No lock needed:
+    `store_articles` skips a URL the live pipeline stores in between."""
     start, end = day_bounds(day)
     directory = SourceDirectory(repo.load_sources())
     source_ids = {r.slug: r.id for r in directory.rows if r.curated}
     pages = cache.published_between(start, end)
-    by_url = {p.url: p for p in pages}
     items = build_items(pages, source_ids)
     prepared = prepare(items, directory, now=end, max_age_hours=48)
     known = store.stored_urls([it.url for it in prepared.items])
     fresh = [it for it in prepared.items if it.url not in known]
     dup = store.same_titles(fresh)
     fresh = [it for n, it in enumerate(fresh) if n not in dup]
+    vectors = embedder.embed([it.title for it in fresh]) if fresh else []
+    return DayPlan(
+        end,
+        {p.url: p for p in pages},
+        fresh,
+        {it.url: v for it, v in zip(fresh, vectors, strict=True)},
+        {
+            "pages_of_day": len(pages),
+            "items": len(items),
+            "prepared": len(prepared.items),
+            "already_live": len(prepared.items) - len(fresh),
+        },
+    )
+
+
+def write_day(
+    plan: DayPlan, repo: Repository, store: BackfillStore, cache: PageCache, settings: Settings
+) -> dict[str, int]:
+    """Store (with vectors, page info and syndicated copies, one transaction), group and prune. Call with the
+    lock held; only SQL and the grouping run here. Vectors are written for the day's new rows only: the
+    embed stage at a past `now` would also re-embed every live row whose vector the prune cleared."""
+    end = plan.end
     with repo.transaction():
-        stored = repo.store_articles(fresh)
+        stored = repo.store_articles(plan.items)
         # recorded before the commit: a crash after it must not leave rows the backfill never settles
         cache.add_stored([(aid, it.published_at or end) for aid, it in stored.inserted])
+        if stored.inserted:
+            repo.save_embeddings(
+                [aid for aid, _ in stored.inserted],
+                np.stack([plan.vectors[it.url] for _, it in stored.inserted]),
+                settings.embed_model,
+            )
         leads = [
             LeadRow(aid, it.source_id or "", lead, it.published_at or end)
             for aid, it in stored.inserted
-            if (lead := by_url[it.url].lead)
+            if (lead := plan.pages[it.url].lead)
         ]
         copies = find_syndicated(leads, repo.recent_leads(end - SYNDICATION_WINDOW)) if leads else {}
         repo.save_pages(
             {
                 aid: PageInfo(True, lead=p.lead, image_url=p.image_url, paywalled=p.paywalled)
                 for aid, it in stored.inserted
-                for p in (by_url[it.url],)
+                for p in (plan.pages[it.url],)
             }
         )
         repo.mark_syndicated(copies)
-    embedded = embed_new(repo, embedder, settings, [(aid, it.title) for aid, it in stored.inserted])
     grouped = run_cluster(repo, settings, now=end, replay=True)
     pruned = settle_and_prune(repo, store, cache, settings, end)
     return {
-        "pages_of_day": len(pages),
-        "items": len(items),
-        "prepared": len(prepared.items),
-        "already_live": len(prepared.items) - len(fresh),
+        **plan.counts,
         "inserted": len(stored.inserted),
         "syndicated": len(copies),
-        "embedded": embedded,
+        "embedded": len(stored.inserted),
         **{f"cluster_{k}": v for k, v in grouped.items()},
         **pruned,
     }
@@ -305,6 +344,7 @@ class Backfill:
     max_db_bytes: int = 250 * 1024 * 1024
     lock_wait_s: float = 3600
     lock_poll_s: float = 15
+    live_wait_s: float = 300
     log_day: Callable[[dt.date, dict[str, int]], None] = field(default=lambda d, c: None)
 
     def _hold(self, store: BackfillStore) -> int:
@@ -314,22 +354,31 @@ class Backfill:
         store.touch(ids)
         return len(ids)
 
+    def _turn(self, repo: Repository, store: BackfillStore) -> Any:
+        """The lock for one short write, after letting a due live run go first."""
+        wait_for_live(store, wait_s=self.live_wait_s, poll_s=self.lock_poll_s)
+        return locked(repo, wait_s=self.lock_wait_s, poll_s=self.lock_poll_s)
+
     def day(self, day: dt.date, entries: Sequence[Entry]) -> dict[str, int]:
         t0 = time.perf_counter()
         with self.connect() as (repo, store):
             pages = read_pages(entries_for_day(entries, day), self.cache, store, self.reader)
-        t1 = time.perf_counter()
-        with self.connect() as (repo, store), locked(repo, wait_s=self.lock_wait_s, poll_s=self.lock_poll_s):
-            t2 = time.perf_counter()
-            self._hold(store)
-            counts = {**pages, **load_day(day, repo, store, self.cache, self.embedder, self.settings)}
+            t1 = time.perf_counter()
+            plan = plan_day(day, repo, store, self.cache, self.embedder)
+        t2 = time.perf_counter()
+        with self.connect() as (repo, store):
+            with self._turn(repo, store):
+                t3 = time.perf_counter()
+                self._hold(store)
+                counts = {**pages, **write_day(plan, repo, store, self.cache, self.settings)}
+                t4 = time.perf_counter()
             counts["db_bytes"] = store.size_bytes()
-        counts |= {
+        return counts | {
             "read_s": int(t1 - t0),
-            "lock_wait_s": int(t2 - t1),
-            "load_s": int(time.perf_counter() - t2),
+            "embed_s": int(t2 - t1),
+            "wait_s": int(t3 - t2),
+            "locked_s": int(t4 - t3),
         }
-        return counts
 
     def run(
         self,
@@ -366,20 +415,19 @@ class Backfill:
         then settle the rest (the live runs prune it from here on)."""
         t = day_bounds(after)[1]
         while t < now:
-            with (
-                self.connect() as (repo, store),
-                locked(repo, wait_s=self.lock_wait_s, poll_s=self.lock_poll_s),
-            ):
-                self._hold(store)
-                grouped = run_cluster(repo, self.settings, now=t, replay=True)
-                pruned = settle_and_prune(repo, store, self.cache, self.settings, t)
+            with self.connect() as (repo, store):
+                with self._turn(repo, store):
+                    self._hold(store)
+                    grouped = run_cluster(repo, self.settings, now=t, replay=True)
+                    pruned = settle_and_prune(repo, store, self.cache, self.settings, t)
                 size = store.size_bytes()
             log.info("replay %s %s %s %d MB", t.isoformat(), grouped, pruned, size // 2**20)
             self._check_size(size, f"the replay at {t.isoformat()}")
             t += dt.timedelta(days=1)
-        with self.connect() as (repo, store), locked(repo, wait_s=self.lock_wait_s, poll_s=self.lock_poll_s):
-            ids = self.cache.unsettled()
-            with repo.transaction():
-                store.settle(ids)
-            self.cache.mark_settled(ids)
+        with self.connect() as (repo, store):
+            with self._turn(repo, store):
+                ids = self.cache.unsettled()
+                with repo.transaction():
+                    store.settle(ids)
+                self.cache.mark_settled(ids)
             log.info("settled the last %d rows; database %d MB", len(ids), store.size_bytes() // 2**20)

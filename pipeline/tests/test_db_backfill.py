@@ -64,6 +64,11 @@ def test_store_queries(repo: PostgresRepository) -> None:
     store.touch([aid])
     row = repo.conn.execute("SELECT ingested_at > published_at FROM article WHERE id = %s", [aid]).fetchone()
     assert row == (True,)
+    assert store.last_live_run() == (None, False)
+    repo.start_run("cron", None)
+    newest, running = store.last_live_run()
+    assert newest is not None
+    assert running
     assert store.size_bytes() > 1_000_000
 
 
