@@ -1,3 +1,38 @@
+# זוויות חדשות · Zaviot Hadashot
+
+**Live: [zaviot.vercel.app](https://zaviot.vercel.app)**: Israeli news from ~41 outlets, grouped into stories, with how
+the left, the center and the right covered each one.
+
+![Home page, desktop, light](docs/img/home-desktop.png)
+
+| Story page (phone, dark) | Daily blindspot share card |
+|---|---|
+| ![Story page on a phone](docs/img/story-mobile-dark.png) | ![Share card](docs/img/og-blindspot.png) |
+
+## What it does
+
+- **Stories, not articles.** A pipeline reads ~41 Israeli outlets every 15 minutes, embeds headlines (bge-m3) and groups
+  them into stories with a learned pair model ([docs/methodology.md](docs/methodology.md), [docs/clustering.md](docs/clustering.md)).
+- **Coverage bar on every story.** Outlets placed on a left / center / right scale by audience
+  ([methodology](https://zaviot.vercel.app/methodology)); the bar is spatial: left is always on the left, even in Hebrew.
+- **Story page:** a neutral summary with the outlets behind each sentence (when the free LLM tier wrote one), the same
+  event in three headline columns, framing differences, a who-reported-first timeline, ownership, related stories.
+- **Blindspots:** stories covered almost only by one side, with a daily shareable card for WhatsApp and Telegram.
+- **Archive:** a calendar of past days, one edition per day. **Outlet pages:** how each outlet covers the news.
+- **Comes back with you:** "new since your last visit", read marks and a media-diet bar, all in the browser only
+  (no accounts, no cookies); installable as an app; cookieless Vercel Web Analytics.
+- No outlet images anywhere: headlines and links only, and typographic outlet marks.
+
+## Stack
+
+Next.js 15 (App Router, React 19 Server Components, ISR revalidated by the pipeline), Prisma over Neon Postgres +
+pgvector, a Python pipeline on GitHub Actions, Vercel (deploys on every merge to main, previews on PRs). Code:
+`apps/feed` (site), `packages/db` (schema), `pipeline/` (ingest, grouping, summaries).
+
+---
+
+# Original plan (February 2026, kept for history)
+
 ## זוויות חדשות (New Angles)
 
 Minimalist Israeli news aggregation and analysis platform that shows how different outlets frame the same event. Focused on Hebrew content, transparency, and breaking information bubbles.
