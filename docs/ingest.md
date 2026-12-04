@@ -78,6 +78,37 @@ rewrites of one IDF statement) are different text, which is right.
 `syndicated_of_id` says two outlets ran the same copy (an agency piece or a sister site), which grouping can
 treat as one report rather than two independent ones.
 
+## Backfill: the archive before go-live
+
+`zaviot-backfill --from 2026-10-05 --to 2026-12-01 --state-dir <dir>` (`pipeline/src/zaviot_pipeline/backfill/`)
+fills past days from the outlets' own sitemap archives and replays them through the live stages.
+
+- **Where articles come from** (`archives.py`): one archive spec per outlet (numbered, monthly or yearly
+  sitemap files; walked from the newest file back to the first day). A `<lastmod>` is either the publish time
+  or the last edit (`hint="modified"`: ynet, calcalist, 13tv, news1, ha-makom; then a page listed under an
+  edit day up to a week later is read too). Haaretz and TheMarker carry the date in the URL. Calcalist and
+  13tv refuse the pipeline's browser-like User-Agent from a datacenter and answer `ZaviotBot/1.0`; outlets that
+  refuse both (Israel Hayom, INN, Makor Rishon, Geektime, haredim10, zman, davar, Local Call) are left out.
+  Globes and sport5 keep only 2-3 days of sitemap: no archive.
+- **Each page is read once** (`ingest/pages.py`, 1 request a second per host, 10 s timeout): og:title,
+  `article:published_time` (else JSON-LD `datePublished`; a time without a zone is Israel time), lead,
+  og:image, paywall. The page's own time decides the day. Pages are kept in `<state-dir>/state.sqlite`.
+- **Per Israel day, oldest first**: read the day's pages (no lock), then with the pipeline's advisory lock
+  (waits while a cron run holds it, released after the day): `prepare` (junk, batch dedupe, outlet suffix;
+  plus a page-title tail most of an outlet's titles share), skip what the live pipeline already stored
+  (URL, or same outlet + title within 36 h), store, page info, syndicated copies, embed, then
+  `run_cluster(now=end of day, replay=True)` and prune with the cutoffs a run at the end of that day would use.
+  The database never holds more than ~4 days of full rows.
+- **Why `ingested_at` stays `now()` for a while**: the live cron's prune settles rows ingested more than 48 h
+  ago. Backfilled rows keep `ingested_at = now()` until the replay has passed them (published before the
+  day's prune cutoff); then `ingested_at := published_at`, so the live runs' embed, dedupe and prune treat
+  them as old news.
+- **After the last day** it replays every 24 h up to now, so the backfill joins the live stories.
+- Idempotent and resumable: finished days are recorded in the state file; rerun the same command. It stops
+  (exit 2) once `pg_database_size` passes `--max-db-mb` (default 250; Neon's hard limit is 512).
+- Backfilled stories get no LLM summary (the summarize stage only reads recently active stories): the site
+  shows their first headline.
+
 ## Coverage report
 
 ```
