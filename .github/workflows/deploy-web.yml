@@ -1,0 +1,74 @@
+name: deploy-web
+
+# Production deploy on every merge to main that touches the site; a preview deploy on every same-repo PR.
+# Vercel builds remotely (project root apps/feed, build command set in the project), so this job only uploads.
+# The Vercel GitHub app is not installed on this repo, hence a CLI deploy with a VERCEL_TOKEN secret.
+
+permissions:
+  contents: read
+  pull-requests: write
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/feed/**'
+      - 'packages/db/**'
+      - 'package-lock.json'
+      - '.github/workflows/deploy-web.yml'
+  pull_request:
+    paths:
+      - 'apps/feed/**'
+      - 'packages/db/**'
+      - 'package-lock.json'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  VERCEL_TELEMETRY_DISABLED: '1'
+
+jobs:
+  deploy:
+    # Fork PRs get no secrets: skip them instead of failing.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: ${{ github.event_name == 'pull_request' && 'preview' || 'production' }}
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Deploy
+        id: deploy
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            url=$(npx -y vercel@latest deploy --yes --token "$VERCEL_TOKEN")
+          else
+            url=$(npx -y vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN")
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke check
+        run: |
+          base="${{ steps.deploy.outputs.url }}"
+          if [ "${{ github.event_name }}" != "pull_request" ]; then base="https://zaviot.vercel.app"; fi
+          for path in / /api/health; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$base$path")
+            echo "$path -> $code"
+            # Preview URLs sit behind Vercel deployment protection (401): reachable counts as up.
+            case "$code" in 200|401) ;; *) exit 1 ;; esac
+          done
+      - name: Comment preview URL
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment ${{ github.event.pull_request.number }} -R ${{ github.repository }} \
+            --edit-last --create-if-none --body "Preview: ${{ steps.deploy.outputs.url }} (commit ${{ github.event.pull_request.head.sha }})"
