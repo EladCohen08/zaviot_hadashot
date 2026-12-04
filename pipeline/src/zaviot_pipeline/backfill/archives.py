@@ -271,6 +271,14 @@ def _months(first: dt.date, last: dt.date) -> Iterator[dt.date]:
         m = (m + dt.timedelta(days=32)).replace(day=1)
 
 
+def _exists(get: Getter, url: str, user_agent: str | None) -> bool:
+    """A probe for a newer file: some outlets answer 503, not 404, for one that doesn't exist yet."""
+    try:
+        return get(url, user_agent=user_agent) is not None
+    except SitemapError:
+        return False
+
+
 def archive_entries(archive: Archive, get: Getter, first: dt.date, last: dt.date) -> list[Entry]:
     """Every entry of `archive` whose hint day may fall in [first, last + slack]."""
     slack = dt.timedelta(days=MODIFIED_SLACK_DAYS if archive.hint == "modified" else 0)
@@ -302,7 +310,7 @@ def archive_entries(archive: Archive, get: Getter, first: dt.date, last: dt.date
     # numbered: find the newest file (new ones appear as the outlet publishes), then walk to older files
     n = archive.newest
     if archive.older == -1:
-        while get(t.format(n=n + 1), user_agent=archive.user_agent) is not None and n < archive.newest + 5:
+        while n < archive.newest + 5 and _exists(get, t.format(n=n + 1), archive.user_agent):
             n += 1
     out: list[Entry] = []
     for k in range(archive.max_files + 1):
