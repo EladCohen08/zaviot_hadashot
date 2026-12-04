@@ -2075,3 +2075,9 @@ a.outlet-link:hover {
   gap: 8px;
   margin-top: 18px;
 }
+
+/* Rows below the fold skip style, layout and paint until scrolled near. */
+.row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 130px;
+}

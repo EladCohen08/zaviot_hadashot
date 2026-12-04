@@ -69,7 +69,7 @@ export function StoryRow({ story, day }: { story: StoryListItem; day: string | n
       </div>
       <div className="meta">
         <LeanBar coverage={story.coverage} size="thin" />
-        <OutletMarks outlets={story.outlets} />
+        <OutletMarks outlets={story.outlets} max={3} />
         <SourceCount story={story} />
       </div>
     </article>
