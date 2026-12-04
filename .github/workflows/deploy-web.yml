@@ -57,13 +57,16 @@ jobs:
           echo "Deployed: $url" >> "$GITHUB_STEP_SUMMARY"
       - name: Smoke check
         run: |
-          base="${{ steps.deploy.outputs.url }}"
-          if [ "${{ github.event_name }}" != "pull_request" ]; then base="https://zaviot.vercel.app"; fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # Previews sit behind Vercel deployment protection (302 to sign-in / 401): reachable counts as up.
+            base="${{ steps.deploy.outputs.url }}"; ok="200 302 401"
+          else
+            base="https://zaviot.vercel.app"; ok="200"
+          fi
           for path in / /api/health; do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$base$path")
             echo "$path -> $code"
-            # Preview URLs sit behind Vercel deployment protection (401): reachable counts as up.
-            case "$code" in 200|401) ;; *) exit 1 ;; esac
+            case " $ok " in *" $code "*) ;; *) exit 1 ;; esac
           done
       - name: Comment preview URL
         if: github.event_name == 'pull_request'
