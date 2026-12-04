@@ -6,7 +6,8 @@ name: pipeline
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/15 * * * *"
+    # off the :00/:15 marks, where GitHub's scheduler is busiest and drops or delays runs
+    - cron: "7,22,37,52 * * * *"
 
 concurrency:
   group: pipeline # never two runs at once (the advisory lock guards the DB too)
