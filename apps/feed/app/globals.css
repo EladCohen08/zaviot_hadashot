@@ -883,7 +883,7 @@ mark.r {
   border: 1px solid var(--hair-2);
   border-radius: 3px;
   padding: 0 4px;
-  margin-inline-start: 4px;
+  margin-inline-start: 1px;
   vertical-align: 3px;
   white-space: nowrap;
   line-height: 1.6;
