@@ -28,6 +28,14 @@ What moved the time and what didn't:
   (~6 s), so the gain is the smaller cache restore (~25 s a run), not worth a lower grouping score and a
   hand-built ONNX artifact. Measured with a one-off script, not kept in the repo.
 
+### Schedule
+
+The cron (`7,22,37,52 * * * *`) is registered, but GitHub fired no `schedule` run for this repo in the first
+3 hours (2026-12-04 13:28-16:15 Israel time; githubstatus green; disabling/re-enabling and moving the minutes
+didn't help). Until it does, each manually dispatched run starts the next one 15 minutes after it started (job
+`next` in `pipeline.yml`). Restart the chain: `gh workflow run pipeline.yml`. Stop it: dispatch with
+`-f chain=false`. Once scheduled runs appear, delete the `next` job.
+
 ## Storage (Neon free tier: 0.5 GB; we stay under 60 % = 300 MB)
 
 Measured bytes (prod, `pg_column_size` and index size / rows; trigram indexes rebuilt compact on 19k titles):
