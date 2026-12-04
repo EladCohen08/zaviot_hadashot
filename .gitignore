@@ -39,3 +39,4 @@ models/
 *.zip
 *.sql
 !packages/db/prisma/migrations/**/*.sql
+.env*
