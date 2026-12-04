@@ -13,6 +13,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "@zaviot/db": "file:../../packages/db",
     "next": "^15.5.18",
     "react": "^19.2.6",

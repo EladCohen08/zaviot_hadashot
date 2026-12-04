@@ -4,6 +4,7 @@ import { coverageLabel } from '@/lib/lean';
 import { topicLabel } from '@/lib/topics';
 import type { StoryListItem } from '@/lib/types';
 import { LeanBar } from '../ui/LeanBar';
+import { OutletMarks } from '../ui/Outlet';
 import { When } from '../ui/When';
 
 /** Time on top, the date underneath when it is not the newest day. */
@@ -43,18 +44,6 @@ export function StoryRow({ story, day }: { story: StoryListItem; day: string | n
         <RowTime at={story.firstAt ?? story.updatedAt} day={day} />
       </div>
       <div>
-        {story.imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            className="thumb"
-            src={story.imageUrl}
-            alt=""
-            width={112}
-            height={74}
-            loading="lazy"
-            decoding="async"
-          />
-        ) : null}
         <div className="kicker">
           {topic ? <b>{topic}</b> : null}
           <span className="tm-m num">
@@ -80,6 +69,7 @@ export function StoryRow({ story, day }: { story: StoryListItem; day: string | n
       </div>
       <div className="meta">
         <LeanBar coverage={story.coverage} size="thin" />
+        <OutletMarks outlets={story.outlets} />
         <SourceCount story={story} />
       </div>
     </article>

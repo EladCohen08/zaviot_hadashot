@@ -1,3 +1,4 @@
+import { Analytics } from '@vercel/analytics/next';
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { SiteFooter, SiteHeader } from '@/components/site/SiteHeader';
@@ -61,6 +62,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <SiteHeader stats={stats} />
         <main id="main">{children}</main>
         <SiteFooter />
+        {/* Vercel Web Analytics: cookieless, no personal data, so no consent banner. */}
+        <Analytics />
       </body>
     </html>
   );
