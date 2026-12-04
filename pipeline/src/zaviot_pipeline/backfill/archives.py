@@ -61,6 +61,7 @@ class Archive:
     newest: int = 1  # measured newest file number; newer ones are probed for
     older: Literal[-1, 1] = -1  # -1: lower numbers are older; 1: higher numbers are older (ynet's pages)
     path_prefixes: tuple[str, ...] = ()  # keep only these URL paths (mako: news, not TV shows)
+    path_excludes: tuple[str, ...] = ()  # drop URLs whose path has one of these (pages that always answer 403)
     url_date: bool = False  # the URL carries the publish date (/2026-10-01/): a better hint than lastmod
     max_files: int = 40
     user_agent: str | None = None  # instead of the pipeline's, for sitemaps and pages
@@ -102,8 +103,11 @@ ARCHIVES: tuple[Archive, ...] = (
     Archive("mida", "mida.org.il", "https://mida.org.il/post-sitemap{n}.xml", newest=11),
     Archive("hamakom", "ha-makom.co.il", "https://www.ha-makom.co.il/post-sitemap{n}.xml", hint="modified",
             newest=7),
-    Archive("haaretz", "haaretz.co.il", "https://www.haaretz.co.il/sitemap-{yyyymm}.xml", url_date=True),
-    Archive("themarker", "themarker.com", "https://www.themarker.com/sitemap-{yyyymm}.xml", url_date=True),
+    # haaretz/themarker answer 403 for subscriber (`/.premium/`) pages: no title to store, so not listed
+    Archive("haaretz", "haaretz.co.il", "https://www.haaretz.co.il/sitemap-{yyyymm}.xml", url_date=True,
+            path_excludes=("/.premium",)),
+    Archive("themarker", "themarker.com", "https://www.themarker.com/sitemap-{yyyymm}.xml", url_date=True,
+            path_excludes=("/.premium",)),
 )  # fmt: skip
 
 
@@ -167,6 +171,8 @@ def parse_urlset(body: bytes, archive: Archive) -> list[Entry]:
         if not (host == archive.domain or host.endswith("." + archive.domain)):
             continue
         if archive.path_prefixes and not parts.path.startswith(archive.path_prefixes):
+            continue
+        if any(x in parts.path for x in archive.path_excludes):
             continue
         hint = archive.hint
         parsed = _lastmod(lastmod)
