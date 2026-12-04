@@ -29,15 +29,11 @@ Next.js 15 (App Router, React 19 Server Components, ISR revalidated by the pipel
 pgvector, a Python pipeline on GitHub Actions, Vercel (deploys on every merge to main, previews on PRs). Code:
 `apps/feed` (site), `packages/db` (schema), `pipeline/` (ingest, grouping, summaries).
 
----
-
 # Original plan (February 2026, kept for history)
 
 ## זוויות חדשות (New Angles)
 
 Minimalist Israeli news aggregation and analysis platform that shows how different outlets frame the same event. Focused on Hebrew content, transparency, and breaking information bubbles.
-
----
 
 ## 1. Tech Stack
 
@@ -78,8 +74,6 @@ Minimalist Israeli news aggregation and analysis platform that shows how differe
       - Generate **per-article framing summaries** (“angle”).
     - All LLM calls should be **stateless and idempotent**, with outputs persisted in the DB.
 
----
-
 ## 2. High-Level Architecture
 
 - **Scraper service**
@@ -104,11 +98,9 @@ Minimalist Israeli news aggregation and analysis platform that shows how differe
       - Source name & logo (in monochrome).
       - Original headline (Hebrew).
       - Optional key metadata (time, section).
-      - LLM-generated 1–3 sentence framing summary.
+      - LLM-generated framing summary of one to three sentences.
       - Clear link to the **original article** (new tab).
     - Optional: a neutral, consolidated event summary at top.
-
----
 
 ## 3. Folder Structure
 
@@ -166,8 +158,6 @@ This gives:
 - **Clear separation** between scraping, AI processing, and web UI.
 - **Shared DB layer** via `packages/db`.
 - **Shared domain types** across web + scraper.
-
----
 
 ## 4. Database Schema (Conceptual)
 
@@ -284,8 +274,6 @@ Indexes:
 - **created_at** (timestamptz)
 - **updated_at** (timestamptz)
 
----
-
 ## 5. Transparency Principles
 
 - **Every summary must link back to the original source.**
@@ -298,17 +286,15 @@ Indexes:
   - No infinite animations, carousels, or attention traps.
   - Focus on: event, outlets, angles, and links.
 
----
-
 ## 6. Project Roadmap (Phase 0 → MVP)
 
-### Phase 0 – Architecture & Foundations (current)
+### Phase 0. Architecture & Foundations (current)
 - **Define architecture & tech stack** (this document).
 - **Finalize data model** for `sources`, `articles`, `events`, `event_articles`, `summaries`.
 - **Set up repo structure** (`apps/`, `packages/`, `infra/`).
 - **Decide on hosting** (e.g., Supabase + Vercel).
 
-### Phase 1 – Data & Scraping MVP
+### Phase 1. Data & Scraping MVP
 - **Implement DB schema** using Prisma migrations.
 - **Seed `sources`** table with initial Israeli outlets.
 - **Implement basic scraper**:
@@ -317,7 +303,7 @@ Indexes:
 - **Ingestion API** or direct DB writes from scraper.
 - **Admin/debug views** (CLI or minimal internal pages) to inspect raw articles.
 
-### Phase 2 – Clustering & Event Model
+### Phase 2. Clustering & Event Model
 - **Set up AI worker (Python)**:
   - Implement embeddings for Hebrew content.
   - Implement clustering to group articles into events.
@@ -326,7 +312,7 @@ Indexes:
   - Update `events.first_seen_at` / `last_updated_at`.
 - **Persist `event_articles`** and update `events` table accordingly.
 
-### Phase 3 – LLM Summarization & Angles
+### Phase 3. LLM Summarization & Angles
 - **Design prompt templates** for:
   - Neutral event overviews.
   - Per-article framing summaries (angle, emphasis, omissions).
@@ -337,7 +323,7 @@ Indexes:
   - Manually review outputs on real data.
   - Adjust prompts and constraints for neutrality and clarity.
 
-### Phase 4 – Minimalist Web MVP
+### Phase 4. Minimalist Web MVP
 - **Implement Next.js UI**:
   - Homepage: list of recent events.
   - Event page: grid/list of sources with article angles.
@@ -348,15 +334,13 @@ Indexes:
 - **Basic filters**:
   - Filter by source, date range, and category (if available).
 
-### Phase 5 – Hardening & Iteration
+### Phase 5. Hardening & Iteration
 - **Monitoring & logging** for scraper and AI worker.
 - **Error handling & retries** for scraping and LLM calls.
 - **Performance tuning** of queries and indexes.
 - **User feedback loop**:
   - Capture examples of bad clustering or biased summaries for manual correction.
   - Potential internal tools for merging/splitting events.
-
----
 
 ## 7. Next Steps
 
