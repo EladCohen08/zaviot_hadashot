@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Swatch } from '@/components/ui/Outlet';
+import { OutletName, Swatch } from '@/components/ui/Outlet';
 import { formatDayMonth } from '@/lib/format';
 import { LEAN_LABEL } from '@/lib/lean';
 import { getSources } from '@/lib/queries';
@@ -35,7 +35,7 @@ function Table({ rows }: { rows: SourceRow[] }) {
           <tr key={r.outlet.id}>
             <td className="name">
               <Swatch lean={r.outlet.lean} />
-              {r.outlet.name}
+              <OutletName outlet={r.outlet} />
             </td>
             <td className="hide-m muted">{r.outlet.sector ?? '—'}</td>
             <td className="muted">{r.outlet.owner ? <bdi>{r.outlet.owner}</bdi> : '—'}</td>

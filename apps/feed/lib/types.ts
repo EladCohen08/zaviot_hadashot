@@ -29,6 +29,8 @@ export interface Outlet {
   owner: string | null;
   /** e.g. 'haredi', 'arab', 'business'; a sector is not a point on the left-right line. */
   sector: string | null;
+  /** In the curated registry, so it has an outlet page. */
+  curated: boolean;
 }
 
 export interface Coverage {
@@ -160,4 +162,31 @@ export interface ArchiveDay {
   blindspotCount: number;
   /** The day's widest story. */
   top: { id: string; title: string; sourceCount: number };
+}
+
+export interface OutletStory {
+  story: StoryListItem;
+  /** This outlet's own headline in the story (its first article). */
+  headline: Headline | null;
+  /** It reported before every other outlet. */
+  first: boolean;
+}
+
+export interface OutletProfile {
+  outlet: Outlet;
+  /** Homepage, for the outbound link. */
+  homepage: string | null;
+  domain: string | null;
+  articleCount: number;
+  /** Multi-source stories it took part in. */
+  storyCount: number;
+  /** Stories it reported first. */
+  firstCount: number;
+  /** Its stories that are blindspots (covered almost only by one side). */
+  blindspotCount: number;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  /** Share of its stories per topic, largest first. */
+  topics: { topic: TopicSlug; count: number }[];
+  recent: OutletStory[];
 }

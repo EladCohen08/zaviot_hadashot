@@ -63,7 +63,7 @@ export function cleanArticles<A extends RawArticle>(articles: A[]): A[] {
     .sort((a, b) => time(a.publishedAt) - time(b.publishedAt));
 }
 
-function toHeadline(a: RawArticle, outlet: Outlet): Headline {
+export function toHeadline(a: RawArticle, outlet: Outlet): Headline {
   return {
     articleId: a.id,
     outlet,

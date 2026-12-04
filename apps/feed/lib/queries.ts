@@ -9,10 +9,11 @@ import { cache } from 'react';
 import { dayRange } from './days';
 import { arrangeFeed, type HomeFeed } from './feed';
 import { isJunkSource, toOutlet } from './outlets';
-import { toPrismaTopic } from './topics';
+import { toPrismaTopic, toTopicSlug } from './topics';
 import type {
   ArchiveDay,
   Flash,
+  OutletProfile,
   PipelineRunView,
   PipelineStatus,
   SiteStats,
@@ -21,9 +22,17 @@ import type {
   StoryListItem,
   TopicSlug,
 } from './types';
-import { isMultiSource, iso, type RawStory, toStoryDetail, toStoryListItem } from './view';
+import { isMultiSource, iso, type RawStory, toHeadline, toStoryDetail, toStoryListItem } from './view';
 
-const sourceSelect = { id: true, name: true, slug: true, lean: true, owner: true, sector: true } as const;
+const sourceSelect = {
+  id: true,
+  name: true,
+  slug: true,
+  lean: true,
+  owner: true,
+  sector: true,
+  curated: true,
+} as const;
 
 const articleSelect = {
   id: true,
@@ -133,6 +142,78 @@ export const getDayStories = cache(async (ymd: string): Promise<StoryListItem[]>
     take: 120,
   });
   return rows.map((r) => toStoryListItem(r as RawStory)).filter(isMultiSource);
+});
+
+/** Curated outlet slugs, for prerendering outlet pages. */
+export async function getOutletSlugs(): Promise<string[]> {
+  const rows = await prisma.source.findMany({ where: { curated: true }, select: { slug: true } });
+  return rows.map((r) => r.slug);
+}
+
+/** An outlet's page: who it is, how it covers, its latest stories with its own headlines. */
+export const getOutletProfile = cache(async (slug: string): Promise<OutletProfile | null> => {
+  const src = await prisma.source.findFirst({
+    where: { slug, curated: true },
+    select: { ...sourceSelect, domain: true, homepageUrl: true },
+  });
+  if (!src) return null;
+  const [articles, stats, topics, rows] = await Promise.all([
+    prisma.article.aggregate({
+      where: { sourceId: src.id },
+      _count: { _all: true },
+      _min: { publishedAt: true },
+      _max: { publishedAt: true },
+    }),
+    prisma.$queryRaw<{ stories: bigint; firsts: bigint; blindspots: bigint }[]>`
+      select count(*) as stories,
+             count(*) filter (where s.first_source_id = ${src.id}) as firsts,
+             count(s.blindspot) as blindspots
+      from story s
+      where s.source_count >= 2
+        and exists (select 1 from article a where a.story_id = s.id and a.source_id = ${src.id})`,
+    prisma.$queryRaw<{ topic: string | null; n: bigint }[]>`
+      select s.topic::text as topic, count(*) as n
+      from story s
+      where s.source_count >= 2 and s.topic is not null
+        and exists (select 1 from article a where a.story_id = s.id and a.source_id = ${src.id})
+      group by s.topic order by n desc`,
+    prisma.story.findMany({
+      where: { sourceCount: { gte: 2 }, articles: { some: { sourceId: src.id } } },
+      select: storySelect,
+      orderBy: { lastActivityAt: 'desc' },
+      take: 30,
+    }),
+  ]);
+  const st = stats[0];
+  const outlet = toOutlet(src);
+  return {
+    outlet,
+    homepage: src.homepageUrl && !src.homepageUrl.includes('unknown.local') ? src.homepageUrl : null,
+    domain: src.domain,
+    articleCount: articles._count._all,
+    storyCount: Number(st?.stories ?? 0),
+    firstCount: Number(st?.firsts ?? 0),
+    blindspotCount: Number(st?.blindspots ?? 0),
+    firstSeenAt: iso(articles._min.publishedAt),
+    lastSeenAt: iso(articles._max.publishedAt),
+    topics: topics.flatMap((t) => {
+      const topic = toTopicSlug(t.topic);
+      return topic ? [{ topic, count: Number(t.n) }] : [];
+    }),
+    recent: rows
+      .map((r) => {
+        const story = toStoryListItem(r as RawStory);
+        const own = r.articles
+          .filter((a) => a.source.id === src.id)
+          .sort((a, b) => (a.publishedAt?.getTime() ?? 0) - (b.publishedAt?.getTime() ?? 0))[0];
+        return {
+          story,
+          headline: own ? toHeadline(own, outlet) : null,
+          first: story.firstOutlet?.id === src.id,
+        };
+      })
+      .filter((x) => isMultiSource(x.story)),
+  };
 });
 
 /** Title search over stories and their articles (trigram GIN indexes back the ILIKE). */
