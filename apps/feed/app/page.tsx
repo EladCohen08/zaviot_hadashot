@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { MediaDiet } from '@/components/site/MediaDiet';
+import { VisitMarks } from '@/components/site/VisitMarks';
 import { BlindspotCard } from '@/components/story/BlindspotCard';
 import { FlashList } from '@/components/story/FlashList';
 import { LeadStory } from '@/components/story/LeadStory';
@@ -67,6 +68,7 @@ export default async function HomePage() {
               </Link>
             ))}
           </nav>
+          <VisitMarks />
           <StoryList stories={feed.stories} day={day} />
           <div className="caught-up">
             <p className="h-s">זה הכל לעכשיו.</p>
