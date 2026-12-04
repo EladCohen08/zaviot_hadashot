@@ -11,6 +11,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from zaviot_pipeline.ingest.models import Item, SourceRef
+from zaviot_pipeline.ingest.topics import topic_from_url
 from zaviot_pipeline.ingest.urls import is_google_news
 from zaviot_pipeline.text import is_junk, title_key, trigram_similarity
 
@@ -156,6 +157,8 @@ def prepare(
             continue
         if not google:
             outlet_titles.setdefault(it.source_id, []).append(it)
+        if it.topic is None:
+            it.topic = topic_from_url(it.url)
         seen_url.add(it.url)
         seen_title.add(key)
         out.append(it)

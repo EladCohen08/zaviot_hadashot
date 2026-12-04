@@ -24,7 +24,7 @@ from zaviot_pipeline.ingest.pages import PageInfo, PageTarget
 from zaviot_pipeline.ingest.prepare import SourceRow, new_id
 from zaviot_pipeline.ingest.syndication import LeadRow
 from zaviot_pipeline.repository import ClusterArticle, Membership, StoredArticles, StoryWrite
-from zaviot_pipeline.summarizer import MAX_ARTICLES, StoryInput, SummaryArticle
+from zaviot_pipeline.summarizer import MAX_ARTICLES, TOPIC_KEY, StoryInput, SummaryArticle
 
 GOOGLE_PREFIX = "https://news.google.com/%"
 DEDUPE_WINDOW = "72 hours"
@@ -502,9 +502,12 @@ class PostgresRepository:
             cur.executemany(
                 """UPDATE story SET summary = %s, title = %s, summary_updated_at = now(),
                                     summary_stale = false, summary_article_count = article_count,
-                                    updated_at = now()
+                                    topic = coalesce(%s::topic, topic), updated_at = now()
                    WHERE id = %s""",
-                [(Jsonb(s), s["title"], sid) for sid, s in summaries.items()],
+                [
+                    (Jsonb({k: v for k, v in s.items() if k != TOPIC_KEY}), s["title"], s.get(TOPIC_KEY), sid)
+                    for sid, s in summaries.items()
+                ],
             )
 
     # ------------------------------------------------------------------ run bookkeeping

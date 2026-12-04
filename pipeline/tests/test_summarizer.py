@@ -7,6 +7,7 @@ from google.genai import errors
 
 from tests.fakes import FakeSummarizer
 from zaviot_pipeline.summarizer import (
+    TOPIC_KEY,
     GeminiSummarizer,
     ModelSummary,
     QuotaError,
@@ -36,6 +37,7 @@ def model_answer(**kw: Any) -> ModelSummary:
         "title": 'פטור ממע"מ על יבוא אישי אושר',
         "bullets": [{"text": "הכנסת אישרה את החוק", "refs": ["A1", "A2", "A9"]}],
         "framing": [{"side": "RIGHT", "angle": 'מציג זאת כניצחון לקואליציה"'}],
+        "topic": "POLITICS",
     }
     return ModelSummary.model_validate(base | kw)
 
@@ -59,6 +61,7 @@ def test_summary_json_maps_refs_and_uses_our_leans() -> None:
         {"side": "RIGHT", "source_ids": ["c14"], "angle": 'מציג זאת כניצחון לקואליציה"'}
     ]
     assert out["model"] == "m"
+    assert out[TOPIC_KEY] == "POLITICS"
 
 
 def test_invented_sides_and_uncited_bullets_are_dropped() -> None:
