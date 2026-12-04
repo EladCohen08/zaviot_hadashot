@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { blindspotBadge, blindspotGap } from '@/lib/lean';
+import { SITE_URL } from '@/lib/site';
 import type { StoryListItem } from '@/lib/types';
 import { LeanBar, LeanLegend } from '../ui/LeanBar';
 import { OutletMarks } from '../ui/Outlet';
@@ -13,7 +14,7 @@ export function DailyBlindspot({ story }: { story: StoryListItem }) {
     <section className="daily-blind" aria-labelledby="daily-h">
       <div className="kicker">
         <span className="badge-blind">◐ הנקודה העיוורת של היום</span>
-        <span className="muted">{blindspotBadge(story.blindspot)}</span>
+        <span className="muted">{blindspotBadge(story.blindspot, story.coverage)}</span>
       </div>
       <h2 className="h-l" id="daily-h">
         <Link href={`/story/${story.id}`} className="hl-link">
@@ -32,7 +33,7 @@ export function DailyBlindspot({ story }: { story: StoryListItem }) {
           {blindspotGap(story.coverage, story.blindspot)}
         </span>
       </p>
-      <ShareButtons title={`הנקודה העיוורת של היום: ${story.title}`} path="/blindspot" />
+      <ShareButtons title={`הנקודה העיוורת של היום: ${story.title}`} url={`${SITE_URL}/blindspot`} />
     </section>
   );
 }

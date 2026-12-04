@@ -8,7 +8,7 @@ import { type Prisma, prisma } from '@zaviot/db';
 import { cache } from 'react';
 import { dayRange } from './days';
 import { arrangeFeed, type HomeFeed } from './feed';
-import { isJunkSource, toOutlet } from './outlets';
+import { isJunkSource, JUNK_NAMES, toOutlet } from './outlets';
 import { toPrismaTopic, toTopicSlug } from './topics';
 import type {
   ArchiveDay,
@@ -135,7 +135,11 @@ export async function getSitemapStories(limit = 5000): Promise<{ id: string; upd
   return rows.map((r) => ({ id: r.id, updatedAt: r.lastActivityAt }));
 }
 
-/** Every day with at least one multi-source story: counts and its widest story, newest day first. */
+/**
+ * Every day with at least one multi-source story: counts and its widest story, newest day first.
+ * "Multi-source" is the same rule the day page applies (2+ publishers once junk sources are dropped),
+ * so the count here matches the edition.
+ */
 export const getArchiveDays = cache(async (): Promise<ArchiveDay[]> => {
   const rows = await prisma.$queryRaw<
     {
@@ -150,8 +154,10 @@ export const getArchiveDays = cache(async (): Promise<ArchiveDay[]> => {
     with s as (
       select id, title, source_count, article_count, blindspot,
              to_char(first_published_at at time zone 'Asia/Jerusalem', 'YYYY-MM-DD') as day
-      from story
+      from story st
       where source_count >= 2 and first_published_at is not null
+        and (select count(distinct a.source_id) from article a join source so on so.id = a.source_id
+             where a.story_id = st.id and lower(so.name) <> all(${JUNK_NAMES.map((n) => n.toLowerCase())}::text[])) >= 2
     ),
     counts as (
       select day, count(*) as stories, count(blindspot) as blindspots from s group by day
@@ -311,8 +317,8 @@ export const getSources = cache(async (): Promise<SourceRow[]> => {
     }),
     prisma.$queryRaw<{ source_id: string; n: bigint }[]>`
       select a.source_id, count(distinct a.story_id) as n
-      from article a join source s on s.id = a.source_id
-      where s.curated and a.story_id is not null
+      from article a join source s on s.id = a.source_id join story st on st.id = a.story_id
+      where s.curated and st.source_count >= 2
       group by a.source_id`,
   ]);
   const counts = new Map(perSource.map((g) => [g.sourceId, g]));

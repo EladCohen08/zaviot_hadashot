@@ -27,16 +27,10 @@ const SITE_LD = jsonLd({
   },
 });
 
-function newest(times: (string | undefined)[]): string | null {
-  let best: string | null = null;
-  for (const t of times) if (t && (!best || Date.parse(t) > Date.parse(best))) best = t;
-  return best;
-}
-
 export default async function HomePage() {
   const [feed, flashes] = await Promise.all([getHomeFeed(), getFlashes(6)]);
-  // The newest data time, not the lead's: the lead is the widest story, not necessarily the latest.
-  const day = newest([feed.lead, ...feed.stories].map((s) => s?.updatedAt));
+  // Render time (ISR is revalidated by every pipeline run): yesterday's stories show their date.
+  const day = new Date().toISOString();
 
   if (!feed.lead) {
     return (

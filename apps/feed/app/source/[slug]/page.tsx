@@ -38,7 +38,7 @@ export default async function OutletPage({ params }: Params) {
   if (!p) notFound();
   const { outlet } = p;
   const topicTotal = p.topics.reduce((n, t) => n + t.count, 0);
-  const ref = p.recent[0]?.story.updatedAt ?? p.lastSeenAt;
+  const ref = new Date().toISOString();
 
   return (
     <div className="wrap">

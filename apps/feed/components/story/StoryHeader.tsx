@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { coverageLabel } from '@/lib/lean';
+import { SITE_URL } from '@/lib/site';
 import { topicLabel } from '@/lib/topics';
 import type { StoryDetail } from '@/lib/types';
 import { LeanBar } from '../ui/LeanBar';
@@ -79,7 +80,7 @@ export function StoryHeader({ story }: { story: StoryDetail }) {
               <b>{story.coverage.total}</b> מקורות · <b>{story.articleCount}</b> כתבות
             </span>
           </div>
-          <ShareButtons title={story.title} />
+          <ShareButtons title={story.title} url={`${SITE_URL}/story/${story.id}`} />
         </div>
         <CoverageBox story={story} />
       </header>

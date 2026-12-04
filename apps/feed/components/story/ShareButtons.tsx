@@ -15,16 +15,14 @@ const TG = (
 
 /**
  * Share row: WhatsApp and Telegram first (how Israelis share news), then the system sheet and copy.
- * `path` defaults to the current page; the link previews with the page's OG card.
+ * `url` is absolute and built on the server, so the links work before scripts load.
  */
-export function ShareButtons({ title, path }: { title: string; path?: string }) {
+export function ShareButtons({ title, url }: { title: string; url: string }) {
   const [copied, setCopied] = useState(false);
-  const [url, setUrl] = useState(path ?? '');
   const [canShare, setCanShare] = useState(false);
   useEffect(() => {
-    setUrl(new URL(path ?? window.location.pathname, window.location.origin).toString());
     setCanShare(typeof navigator.share === 'function');
-  }, [path]);
+  }, []);
 
   async function share() {
     try {

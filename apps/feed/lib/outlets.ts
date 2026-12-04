@@ -7,18 +7,17 @@ import type { Lean, Outlet } from './types';
  */
 
 /** Not Israeli news publishers (Google News mirrors, foreign aggregators). Hidden everywhere. */
-const JUNK = new Set(
-  [
-    'google news',
-    'mix vale',
-    'msn',
-    'تسنیم',
-    'passportnews',
-    'bitcoin.com news',
-    'x.com',
-    'investing.com israel',
-  ].map((s) => s.toLowerCase()),
-);
+export const JUNK_NAMES = [
+  'google news',
+  'mix vale',
+  'msn',
+  'تسنیم',
+  'passportnews',
+  'bitcoin.com news',
+  'x.com',
+  'investing.com israel',
+];
+const JUNK = new Set(JUNK_NAMES.map((s) => s.toLowerCase()));
 
 export function isJunkSource(name: string): boolean {
   return JUNK.has(name.trim().toLowerCase());

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAge, formatTime, formatWhen, israelDay } from './format';
+import { formatAge, formatTime, formatWhen, israelDay, unquote } from './format';
 
 describe('Israel time', () => {
   it('formats in Asia/Jerusalem regardless of the server zone', () => {
@@ -21,5 +21,17 @@ describe('Israel time', () => {
     const now = new Date('2026-03-07T10:00:00Z');
     expect(formatAge('2026-03-07T09:55:00Z', now)).toBe('לפני 5 דק׳');
     expect(formatAge('2026-03-07T07:00:00Z', now)).toBe('לפני 3 שע׳');
+  });
+});
+
+describe('unquote', () => {
+  it('drops a pair around the whole title and a dangling end mark', () => {
+    expect(unquote('"חיבוק גדול"')).toBe('חיבוק גדול');
+    expect(unquote('חיבוק גדול"')).toBe('חיבוק גדול');
+    expect(unquote('״חיבוק גדול')).toBe('חיבוק גדול');
+  });
+  it('keeps quotes that belong inside the title', () => {
+    expect(unquote('"אנחנו מוכנים", אמר השר')).toBe('"אנחנו מוכנים", אמר השר');
+    expect(unquote('צה״ל תקף')).toBe('צה״ל תקף');
   });
 });

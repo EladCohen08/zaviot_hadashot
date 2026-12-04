@@ -41,6 +41,7 @@ export default async function DayPage({ params }: Params) {
   const byDay = new Map(days.map((d) => [d.day, d]));
   const max = Math.max(1, ...days.map((d) => d.storyCount));
   const [lead, ...rest] = stories;
+  const blindTotal = stories.filter((s) => s.blindspot).length;
   const blindspots = stories.filter((s) => s.blindspot).slice(0, 4);
   const outlets = new Set(stories.flatMap((s) => s.outlets.map((o) => o.id))).size;
 
@@ -66,7 +67,15 @@ export default async function DayPage({ params }: Params) {
             </span>
             {blindspots.length > 0 ? (
               <span>
-                <b>{stories.filter((s) => s.blindspot).length}</b> נקודות עיוורות
+                {blindTotal === 1 ? (
+                  <>
+                    נקודה עיוורת <b>אחת</b>
+                  </>
+                ) : (
+                  <>
+                    <b>{blindTotal}</b> נקודות עיוורות
+                  </>
+                )}
               </span>
             ) : null}
           </p>
