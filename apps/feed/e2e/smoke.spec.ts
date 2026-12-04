@@ -110,3 +110,16 @@ test('an outlet page opens from the sources table', async ({ page }) => {
   const bad = await page.goto('/source/not-an-outlet');
   expect(bad?.status()).toBe(404);
 });
+
+test('findable and installable: sitemap, robots, manifest, structured data', async ({ request, page }) => {
+  const sitemap = await request.get('/sitemap.xml');
+  expect(sitemap.status()).toBe(200);
+  expect(await sitemap.text()).toContain('/story/e2e-lead');
+  expect(await (await request.get('/robots.txt')).text()).toContain('Sitemap:');
+  const manifest = await (await request.get('/manifest.webmanifest')).json();
+  expect(manifest.dir).toBe('rtl');
+  expect(manifest.icons.length).toBeGreaterThan(1);
+  await page.goto('/story/e2e-lead');
+  const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? '{}');
+  expect(ld['@type']).toBe('NewsArticle');
+});

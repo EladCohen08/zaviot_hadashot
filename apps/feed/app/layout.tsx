@@ -4,6 +4,7 @@ import localFont from 'next/font/local';
 import { SiteFooter, SiteHeader } from '@/components/site/SiteHeader';
 import { THEME_SCRIPT } from '@/components/site/ThemeToggle';
 import { getSiteStats } from '@/lib/queries';
+import { SITE_URL } from '@/lib/site';
 import type { SiteStats } from '@/lib/types';
 import './globals.css';
 
@@ -26,7 +27,9 @@ const sans = localFont({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.SITE_URL ?? 'http://localhost:3002'),
+  metadataBase: new URL(SITE_URL),
+  applicationName: 'זוויות חדשות',
+  appleWebApp: { title: 'זוויות', capable: true, statusBarStyle: 'default' },
   title: { default: 'זוויות חדשות · אותו סיפור, מכל הזוויות', template: '%s · זוויות חדשות' },
   description:
     'כל הסיפורים החדשותיים בישראל, מקובצים מכל כלי התקשורת, עם פיזור הסיקור משמאל לימין ומה שכל צד מדגיש.',
